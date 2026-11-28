@@ -1,4 +1,5 @@
-export const EMAIL_VERIFICATION_MESSAGE = 'メールを受信できるアドレスか確認してください。'
+export const EMAIL_VERIFICATION_MESSAGE =
+  '入力したメールアドレスで受信できない可能性があります。入力間違いがないか確認してください。'
 
 const VERIFY_URL = 'https://email-check.techguide.jp/api/v1/email/verify'
 
