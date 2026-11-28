@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { error } from '@sveltejs/kit'
 import { CONTACT_TOPICS, SUPPORT_EMAIL } from '$lib/contact'
+import { EMAIL_VERIFICATION_MESSAGE, isEmailRejected } from '$lib/server/email-verification'
 import { getDb } from './db/client'
 import { consumeRateLimit, pruneRateLimits } from './db/repositories/rate-limits'
 
@@ -40,6 +41,8 @@ export async function sendContactMail(input: ContactMessage, address: string, se
       )
     }
   })
+
+  if (await isEmailRejected(input.email)) throw error(400, EMAIL_VERIFICATION_MESSAGE)
 
   const topic = CONTACT_TOPICS[input.questionType]
   try {
