@@ -105,7 +105,9 @@
     try {
       const raw =
         sessionStorage.getItem(storageKey) ??
-        (guestRoute ? sessionStorage.getItem(`koi-practice-draft:guest:${$routeState.params.id}`) : null)
+        (guestRoute
+          ? sessionStorage.getItem(`koi-practice-draft:guest:${$routeState.params.id}`)
+          : null)
       if (!raw) return
       const draft = JSON.parse(raw)
       if (typeof draft.text === 'string') text = draft.text.slice(0, MAX_MESSAGE_LENGTH)
@@ -310,7 +312,9 @@
   {:else if !$user && !guestRoute}<section class="card empty">
       <h1>ログインして続きを練習</h1>
       <p>練習したアカウントでログインすると、会話を再開できます。</p>
-      <a class="button primary" href={`/login?practice=${$routeState.params.id}`}>Googleでログイン</a>
+      <a class="button primary" href={`/login?practice=${$routeState.params.id}`}
+        >Googleでログイン</a
+      >
     </section>
   {:else if claiming}<p class="notice" role="status">体験の会話と評価を保存しています…</p>
   {:else if session && scene}

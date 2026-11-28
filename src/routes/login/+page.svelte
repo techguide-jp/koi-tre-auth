@@ -116,7 +116,9 @@
     <h1>準備ができたら、始めよう。</h1>
     <p>Googleアカウントで登録すると、<br />途中の会話や振り返りを保存できます。</p>
   {/if}
-  {#if !adminLogin && practiceId && $routeState.url.searchParams.get('guest') === '1'}<p class="notice">
+  {#if !adminLogin && practiceId && $routeState.url.searchParams.get('guest') === '1'}<p
+      class="notice"
+    >
       {trialClaim
         ? '体験で得たXP、会話の評価、ヒントをアカウントに保存します。'
         : '第1話の体験を引き継ぎます。最初の返答の保存時に、毎月10枠のうち1枠を使用します。'}
