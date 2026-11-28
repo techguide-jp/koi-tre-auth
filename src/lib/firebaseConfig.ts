@@ -1,4 +1,4 @@
-import { browser } from '$app/environment'
+import { browser } from '$app/env'
 import { initializeApp } from 'firebase/app'
 import { initializeAnalytics, type Analytics } from 'firebase/analytics'
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth'

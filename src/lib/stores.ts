@@ -1,4 +1,4 @@
-import { browser } from '$app/environment'
+import { browser } from '$app/env'
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth'
 import { writable } from 'svelte/store'
 import { DASHBOARD_POLL_INTERVAL_MS, MONTHLY_USAGE_LIMIT } from '$lib/constants/usage'

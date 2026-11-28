@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
   import { authReady, authenticatedFetch, user } from '$lib/stores'
   import { characters } from '$lib/adventure-catalog'
   import { hasPaidPracticeAccess, type BillingOverview } from '$lib/billing'
@@ -70,7 +70,7 @@
     message = ''
     const uid = $user?.uid
     try {
-      const checkout = $page.url.searchParams.get('checkout')
+      const checkout = page.url.searchParams.get('checkout')
       if (checkout && /^[0-9a-f-]{36}$/i.test(checkout)) {
         success = ''
         try {

@@ -1,4 +1,4 @@
-import { browser } from '$app/environment'
+import { browser } from '$app/env'
 import { readonly, writable } from 'svelte/store'
 import { announcements } from '$lib/content/announcements'
 

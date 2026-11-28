@@ -1,6 +1,7 @@
 <script>
   import { afterNavigate } from '$app/navigation'
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
+  import { toStore } from 'svelte/store'
   import { trackPageView } from '$lib/analytics'
   import { authReady, user, authenticatedFetch } from '$lib/stores'
   import { createAdminPermissionStore } from '$lib/admin-permissions'
@@ -14,7 +15,8 @@
     const response = await authenticatedFetch('/api/me/permissions')
     return (await response.json()).knowledgeAdmin === true
   })
-  $: adminRoute = $page.route.id === '/admin' || $page.route.id?.startsWith('/admin/')
+  const routeState = toStore(() => ({ route: page.route }))
+  $: adminRoute = $routeState.route.id === '/admin' || $routeState.route.id?.startsWith('/admin/')
   $: canAdmin = $adminAccess === 'allowed'
   $: adminMode = adminRoute && canAdmin
   afterNavigate(({ from, to }) => {

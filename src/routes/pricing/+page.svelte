@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { goto } from '$app/navigation'
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
   import { characters, type PartnerGender } from '$lib/adventure-catalog'
   import type { AdventureProgress } from '$lib/adventure'
   import {
@@ -46,7 +46,7 @@
   onMount(() => {
     mounted = true
     alive = true
-    const requested = characters.find((c) => c.id === $page.url.searchParams.get('character'))
+    const requested = characters.find((c) => c.id === page.url.searchParams.get('character'))
     if (requested) gender = requested.gender
     else
       try {
