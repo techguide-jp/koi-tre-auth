@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
+  import { toStore } from 'svelte/store'
   import { goto } from '$app/navigation'
   import { authReady, authenticatedFetch, user } from '$lib/stores'
   import {
@@ -41,6 +42,7 @@
   let pollTimer: ReturnType<typeof setTimeout> | undefined
   let bottom: HTMLDivElement
   let reactionAnchor: HTMLDivElement
+  const routeState = toStore(() => ({ url: page.url, params: page.params }))
   $: scene = session
     ? resolveScene(session.sceneId, session.customScene, session.adventure)
     : undefined
@@ -51,10 +53,10 @@
   $: presentation = session?.turns.at(-1)?.presentation
   $: feedback = session?.turns.at(-1)?.feedback
   $: resultReady = !!session?.completedAt && !!feedback
-  $: guestRoute = $page.url.searchParams.get('guest') === '1'
-  $: guestMode = guestRoute && (!$user || $page.url.searchParams.get('preview') === '1')
-  $: sessionKey = `${guestMode ? 'guest' : ($user?.uid ?? 'none')}:${$page.params.id}:${guestRoute}`
-  $: storageKey = `koi-practice-draft:${guestMode ? 'guest' : ($user?.uid ?? 'none')}:${$page.params.id}`
+  $: guestRoute = $routeState.url.searchParams.get('guest') === '1'
+  $: guestMode = guestRoute && (!$user || $routeState.url.searchParams.get('preview') === '1')
+  $: sessionKey = `${guestMode ? 'guest' : ($user?.uid ?? 'none')}:${$routeState.params.id}:${guestRoute}`
+  $: storageKey = `koi-practice-draft:${guestMode ? 'guest' : ($user?.uid ?? 'none')}:${$routeState.params.id}`
   $: if (mounted && $authReady && ($user || guestRoute) && loadedKey !== sessionKey) {
     loadedKey = sessionKey
     session = null
@@ -103,7 +105,7 @@
     try {
       const raw =
         sessionStorage.getItem(storageKey) ??
-        (guestRoute ? sessionStorage.getItem(`koi-practice-draft:guest:${$page.params.id}`) : null)
+        (guestRoute ? sessionStorage.getItem(`koi-practice-draft:guest:${$routeState.params.id}`) : null)
       if (!raw) return
       const draft = JSON.parse(raw)
       if (typeof draft.text === 'string') text = draft.text.slice(0, MAX_MESSAGE_LENGTH)
@@ -197,13 +199,13 @@
       const importing = guestRoute && !guestMode
       claiming = importing
       const response = importing
-        ? await authenticatedFetch(`/api/guest/practices/${$page.params.id}/claim`, {
+        ? await authenticatedFetch(`/api/guest/practices/${$routeState.params.id}/claim`, {
             method: 'POST',
             body: '{}'
           })
         : guestMode
-          ? await guestFetch(`/api/guest/practices/${$page.params.id}`)
-          : await authenticatedFetch(`/api/me/practices/${$page.params.id}`)
+          ? await guestFetch(`/api/guest/practices/${$routeState.params.id}`)
+          : await authenticatedFetch(`/api/me/practices/${$routeState.params.id}`)
       const result = await response.json()
       if (key === sessionKey && mounted) {
         if (importing && response.status === 202) {
@@ -214,7 +216,7 @@
         claiming = false
         applySession(result, initial)
         if (importing)
-          await goto(`/practice/${$page.params.id}`, { replaceState: true, noScroll: true })
+          await goto(`/practice/${$routeState.params.id}`, { replace: true, reset: false })
       }
     } catch (error) {
       if (key === sessionKey) {
@@ -308,7 +310,7 @@
   {:else if !$user && !guestRoute}<section class="card empty">
       <h1>ログインして続きを練習</h1>
       <p>練習したアカウントでログインすると、会話を再開できます。</p>
-      <a class="button primary" href={`/login?practice=${$page.params.id}`}>Googleでログイン</a>
+      <a class="button primary" href={`/login?practice=${$routeState.params.id}`}>Googleでログイン</a>
     </section>
   {:else if claiming}<p class="notice" role="status">体験の会話と評価を保存しています…</p>
   {:else if session && scene}

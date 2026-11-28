@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
+  import { toStore } from 'svelte/store'
   import { auth } from '$lib/firebaseConfig'
   import { user } from '$lib/stores'
   import { signOut } from 'firebase/auth'
@@ -7,15 +8,16 @@
   let pending = false
   let message = ''
   let current: 'home' | 'knowledge' | 'characters' | 'users' | 'billing' | 'usage' = 'home'
-  $: current = $page.url.pathname.startsWith('/admin/users')
+  const routeState = toStore(() => ({ url: page.url }))
+  $: current = $routeState.url.pathname.startsWith('/admin/users')
     ? 'users'
-    : $page.url.pathname.startsWith('/admin/billing')
+    : $routeState.url.pathname.startsWith('/admin/billing')
       ? 'billing'
-      : $page.url.pathname.startsWith('/admin/usage')
+      : $routeState.url.pathname.startsWith('/admin/usage')
         ? 'usage'
-        : $page.url.pathname.startsWith('/admin/knowledge')
+        : $routeState.url.pathname.startsWith('/admin/knowledge')
           ? 'knowledge'
-          : $page.url.pathname.startsWith('/admin/characters')
+          : $routeState.url.pathname.startsWith('/admin/characters')
             ? 'characters'
             : 'home'
   async function logout() {

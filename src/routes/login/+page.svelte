@@ -3,7 +3,8 @@
   import { onMount } from 'svelte'
   import { auth, provider } from '$lib/firebaseConfig'
   import { goto } from '$app/navigation'
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
+  import { toStore } from 'svelte/store'
   import {
     findScene,
     normalizeCustomScene,
@@ -21,28 +22,29 @@
   let customDraftReady = false
   onMount(() => {
     customScene = normalizeCustomScene(
-      readCustomSceneDraft($page.url.searchParams.get('preset') === '1' ? 'preset' : 'custom')
+      readCustomSceneDraft($routeState.url.searchParams.get('preset') === '1' ? 'preset' : 'custom')
     )
     customDraftReady = true
   })
-  $: isCustom = $page.url.searchParams.get('scene') === 'custom'
+  const routeState = toStore(() => ({ url: page.url }))
+  $: isCustom = $routeState.url.searchParams.get('scene') === 'custom'
   $: adventure = normalizeAdventure({
-    characterId: $page.url.searchParams.get('character'),
-    episodeId: $page.url.searchParams.get('episode'),
-    turns: Number($page.url.searchParams.get('turns')),
-    revisit: $page.url.searchParams.get('revisit') === '1'
+    characterId: $routeState.url.searchParams.get('character'),
+    episodeId: $routeState.url.searchParams.get('episode'),
+    turns: Number($routeState.url.searchParams.get('turns')),
+    revisit: $routeState.url.searchParams.get('revisit') === '1'
   })
   $: scene = adventure
     ? resolveScene('adventure', null, adventure)
     : isCustom
       ? resolveScene('custom', customScene)
-      : findScene($page.url.searchParams.get('scene'))
-  $: practiceId = $page.url.searchParams.get('practice')
-  $: adminLogin = $page.url.searchParams.get('returnTo') === 'admin'
+      : findScene($routeState.url.searchParams.get('scene'))
+  $: practiceId = $routeState.url.searchParams.get('practice')
+  $: adminLogin = $routeState.url.searchParams.get('returnTo') === 'admin'
   $: trialClaim =
     !!practiceId &&
-    $page.url.searchParams.get('guest') === '1' &&
-    $page.url.searchParams.get('trial') === '1'
+    $routeState.url.searchParams.get('guest') === '1' &&
+    $routeState.url.searchParams.get('trial') === '1'
   async function login() {
     if (pending) return
     if (!auth || !provider) {
@@ -64,13 +66,13 @@
       if (adminLogin) await goto('/admin')
       else if (practiceId && /^[0-9a-f-]{36}$/i.test(practiceId))
         await goto(
-          `/practice/${practiceId}${$page.url.searchParams.get('guest') === '1' ? '?guest=1' : ''}`
+          `/practice/${practiceId}${$routeState.url.searchParams.get('guest') === '1' ? '?guest=1' : ''}`
         )
       else if (scene) {
         const session = await startPractice(scene.id, isCustom ? customScene : null, adventure)
         await goto(`/practice/${session.id}`)
       } else {
-        const destination = $page.url.searchParams.get('returnTo')
+        const destination = $routeState.url.searchParams.get('returnTo')
         if (destination === 'pricing') await goto(`/pricing${charactersForReturn()}`)
         else
           await goto(
@@ -98,7 +100,7 @@
     }
   }
   function charactersForReturn() {
-    const character = $page.url.searchParams.get('character')
+    const character = $routeState.url.searchParams.get('character')
     return ['aoi', 'rin', 'shiori', 'yu', 'sota', 'ren'].includes(character ?? '')
       ? `?character=${character}`
       : ''
@@ -114,7 +116,7 @@
     <h1>準備ができたら、始めよう。</h1>
     <p>Googleアカウントで登録すると、<br />途中の会話や振り返りを保存できます。</p>
   {/if}
-  {#if !adminLogin && practiceId && $page.url.searchParams.get('guest') === '1'}<p class="notice">
+  {#if !adminLogin && practiceId && $routeState.url.searchParams.get('guest') === '1'}<p class="notice">
       {trialClaim
         ? '体験で得たXP、会話の評価、ヒントをアカウントに保存します。'
         : '第1話の体験を引き継ぎます。最初の返答の保存時に、毎月10枠のうち1枠を使用します。'}
@@ -159,7 +161,7 @@
   {:else}
     <p class="small muted">練習で名前・性別・年齢を入力する必要はありません。</p>
     <a
-      href={isCustom && $page.url.searchParams.get('preset') !== '1'
+      href={isCustom && $routeState.url.searchParams.get('preset') !== '1'
         ? '/#custom-scene'
         : '/#scenes'}
       class="text-link">場面選択に戻る</a

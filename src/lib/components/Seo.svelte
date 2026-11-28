@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
+  import { toStore } from 'svelte/store'
   import { pageMetadata, SHARE_IMAGE } from '$lib/seo'
-  $: meta = pageMetadata($page.url.pathname, $page.status)
+  const routeState = toStore(() => ({ url: page.url, status: page.status }))
+  $: meta = pageMetadata($routeState.url.pathname, $routeState.status)
 </script>
 
 <svelte:head>
-  {#if meta.indexable || $page.status >= 400}<title>{meta.title}</title>{/if}
+  {#if meta.indexable || $routeState.status >= 400}<title>{meta.title}</title>{/if}
   <meta name="robots" content={meta.indexable ? 'index,follow' : 'noindex,follow'} />
   {#if meta.indexable}
     <meta name="description" content={meta.description} />
