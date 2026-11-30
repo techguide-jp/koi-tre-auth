@@ -4,6 +4,7 @@ import type { RequestHandler } from './$types'
 import { createDifyAccessKey } from '$lib/server/dify-access-key'
 import { requireFirebaseUser } from '$lib/server/request-auth'
 import { readAnalyticsContext } from '$lib/analytics-context'
+import { isKnowledgeAdmin } from '$lib/server/knowledge-admin-auth'
 
 export const GET: RequestHandler = async ({ request }) => {
   const decodedToken = await requireFirebaseUser(request)
@@ -12,7 +13,11 @@ export const GET: RequestHandler = async ({ request }) => {
     clientId: request.headers.get('x-ga-client-id'),
     sessionId: request.headers.get('x-ga-session-id') ?? undefined
   })
-  const accessKey = createDifyAccessKey(decodedToken.uid, new Date(), context)
+  const accessKey = createDifyAccessKey(
+    decodedToken.uid,
+    new Date(),
+    isKnowledgeAdmin(decodedToken.uid, decodedToken) ? null : context
+  )
 
   return json(accessKey, {
     headers: {

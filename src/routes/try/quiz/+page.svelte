@@ -23,7 +23,7 @@
     finished = false
     step = 0
     answers = []
-    trackEvent('quick_try_started', { source: 'try_quiz' })
+    trackEvent('quick_try_started', { entry_point: 'try_quiz' })
     void focusPanel()
   }
   function choose(id: string) {
@@ -96,7 +96,7 @@
           <a
             class="button primary"
             href="/try"
-            on:click={() => trackEvent('practice_cta_clicked', { source: 'quick_try' })}
+            on:click={() => trackEvent('practice_cta_clicked', { entry_point: 'quick_try' })}
             >相手と場面を選んで、AIと練習する →</a
           >
           <p class="muted small">ログインせず、そのまま試せます。</p>

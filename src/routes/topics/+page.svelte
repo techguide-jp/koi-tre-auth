@@ -68,7 +68,7 @@
     <a
       class="button primary"
       href={`/login?scene=${scene}`}
-      on:click={() => trackEvent('practice_cta_clicked', { source: 'topics', category })}
+      on:click={() => trackEvent('practice_cta_clicked', { entry_point: 'topics', category })}
       >この場面をAIと練習する →</a
     >
     <p class="muted small">Googleログインが必要です。月10回無料・1回3往復と振り返り。</p>

@@ -4,13 +4,17 @@ const sdk = vi.hoisted(() => ({
   analytics: {} as object | undefined,
   logEvent: vi.fn(),
   setUserId: vi.fn(),
-  getClientId: vi.fn()
+  getClientId: vi.fn(),
+  enable: vi.fn(),
+  exclude: vi.fn()
 }))
 
 vi.mock('./firebaseConfig', () => ({
   get analytics() {
     return sdk.analytics
-  }
+  },
+  setBrowserAnalyticsEnabled: sdk.enable,
+  excludeAnalyticsBrowser: sdk.exclude
 }))
 vi.mock('firebase/analytics', () => ({
   logEvent: sdk.logEvent,
@@ -20,6 +24,7 @@ vi.mock('firebase/analytics', () => ({
 
 import {
   getAnalyticsContext,
+  configureAnalyticsSession,
   setAnalyticsUser,
   trackLogin,
   trackPageView,
@@ -27,12 +32,17 @@ import {
 } from './analytics'
 import { promotionChannels, promotionUrl } from './promotion'
 
-beforeEach(() => {
+let fixtureRevision = 0
+beforeEach(async () => {
   vi.clearAllMocks()
   sdk.analytics = {}
   sdk.getClientId.mockResolvedValue('123456789.1793510000')
+  sdk.enable.mockImplementation((enabled: boolean) => enabled)
   vi.stubGlobal('window', { location: { origin: 'https://app.koi-tre.com' } })
   vi.stubGlobal('document', { title: 'Koi-Tre' })
+  trackPageView(new URL('https://app.koi-tre.com/'), '')
+  await configureAnalyticsSession(`fixture-${++fixtureRevision}`, async () => false)
+  vi.clearAllMocks()
 })
 
 afterEach(() => {
@@ -41,6 +51,69 @@ afterEach(() => {
 })
 
 describe('ブラウザ計測', () => {
+  it('初回権限確認が終わるまで待ち、管理者のページとIDを送信しない', async () => {
+    let resolve!: (value: boolean) => void
+    const task = configureAnalyticsSession(
+      'admin-fixture',
+      () =>
+        new Promise((r) => {
+          resolve = r
+        })
+    )
+    trackPageView(new URL('https://app.koi-tre.com/topics'), '')
+    trackLogin('google.com')
+    expect(sdk.logEvent).not.toHaveBeenCalled()
+    expect(await getAnalyticsContext()).toBeNull()
+    resolve(true)
+    await task
+    expect(sdk.exclude).toHaveBeenCalledOnce()
+    expect(sdk.setUserId).toHaveBeenLastCalledWith(sdk.analytics, null)
+    expect(sdk.logEvent).not.toHaveBeenCalled()
+  })
+
+  it('一般利用者の初回PVは判定後に一度だけ送る', async () => {
+    let resolve!: (value: boolean) => void
+    const task = configureAnalyticsSession(
+      'visitor-fixture',
+      () =>
+        new Promise((r) => {
+          resolve = r
+        })
+    )
+    trackPageView(new URL('https://app.koi-tre.com/topics'), '')
+    expect(sdk.logEvent).not.toHaveBeenCalled()
+    resolve(false)
+    await task
+    expect(sdk.logEvent).toHaveBeenCalledTimes(1)
+    expect(sdk.logEvent.mock.calls[0][1]).toBe('page_view')
+  })
+
+  it('権限取得失敗と古いアカウントの判定を一般利用に置き換えない', async () => {
+    let resolve!: (value: boolean) => void
+    const old = configureAnalyticsSession(
+      'old-fixture',
+      () =>
+        new Promise((r) => {
+          resolve = r
+        })
+    )
+    await configureAnalyticsSession('broken-fixture', async () => {
+      throw new Error('unavailable')
+    })
+    resolve(false)
+    await old
+    trackLogin('google.com')
+    expect(sdk.logEvent).not.toHaveBeenCalled()
+    expect(await getAnalyticsContext()).toBeNull()
+  })
+
+  it('検証用ブラウザーではイベントとサーバー用IDを返さない', async () => {
+    sdk.enable.mockReturnValue(false)
+    await configureAnalyticsSession('excluded-browser', async () => false)
+    trackLogin('google.com')
+    expect(sdk.logEvent).not.toHaveBeenCalled()
+    expect(await getAnalyticsContext()).toBeNull()
+  })
   it('管理画面の閲覧や管理画面からの参照元を利用者向け計測へ送らない', () => {
     trackPageView(new URL('https://app.koi-tre.com/admin/users?email=private'), '')
     trackPageView(new URL('https://app.koi-tre.com/admin'), '')

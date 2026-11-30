@@ -1,12 +1,59 @@
 import { getGoogleAnalyticsClientId, logEvent, setUserId } from 'firebase/analytics'
 import { getAnalyticsUserId, readAnalyticsContext } from './analytics-context'
-import { analytics } from './firebaseConfig'
+import { analytics, excludeAnalyticsBrowser, setBrowserAnalyticsEnabled } from './firebaseConfig'
 import { readPromotionQuery } from './promotion'
 
 let requestedUserUid: string | null = null
+let sessionUid: string | null | undefined
+let sessionRevision = 0
+let sessionTask: Promise<void> | undefined
+let state: 'pending' | 'collecting' | 'excluded' = 'pending'
+let collectionEnabled = false
+let adminPage = typeof location !== 'undefined' && isAdminPage(location.pathname)
+let pendingEvents: [string, Record<string, string | number> | undefined][] = []
+
+function isAdminPage(path: string) {
+  return path === '/admin' || path.startsWith('/admin/')
+}
+
+export function configureAnalyticsSession(uid: string | null, isInternal: () => Promise<boolean>) {
+  if (sessionUid === uid && sessionTask) return sessionTask
+  const revision = ++sessionRevision
+  if (sessionUid !== undefined) pendingEvents = []
+  sessionUid = uid
+  state = 'pending'
+  collectionEnabled = false
+  setBrowserAnalyticsEnabled(false)
+  sessionTask = (async () => {
+    try {
+      const internal = uid ? await isInternal() : false
+      if (revision !== sessionRevision) return
+      if (internal) excludeAnalyticsBrowser()
+      state = internal ? 'excluded' : 'collecting'
+      collectionEnabled = setBrowserAnalyticsEnabled(!internal && !adminPage)
+      await setAnalyticsUser(internal ? null : uid)
+      if (revision !== sessionRevision) return
+      const events = pendingEvents
+      pendingEvents = []
+      for (const [name, params] of events) trackEvent(name, params)
+    } catch {
+      // 判定不能を一般訪問として補わず、アプリの利用だけを継続する。
+      if (revision === sessionRevision) {
+        state = 'excluded'
+        pendingEvents = []
+      }
+    }
+  })()
+  return sessionTask
+}
 
 export function trackEvent(eventName: string, params?: Record<string, string | number>) {
-  if (!analytics) return
+  if (adminPage || state === 'excluded') return
+  if (state === 'pending') {
+    if (pendingEvents.length < 20) pendingEvents.push([eventName, params])
+    return
+  }
+  if (!analytics || !collectionEnabled) return
   try {
     logEvent(analytics, eventName, params)
   } catch {
@@ -27,6 +74,8 @@ function pageUrl(value: string, includeCampaign = false) {
 }
 
 export function trackPageView(url: URL, referrer: string) {
+  adminPage = isAdminPage(url.pathname)
+  if (state === 'collecting') collectionEnabled = setBrowserAnalyticsEnabled(!adminPage)
   // 管理者の閲覧を利用者の回遊へ混ぜず、管理ページの情報も計測へ渡さない。
   if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return
   trackEvent('page_view', {
@@ -57,7 +106,8 @@ export function trackSignup(method: string) {
 }
 
 export async function getAnalyticsContext() {
-  if (!analytics) return null
+  if (!analytics || !collectionEnabled || state !== 'collecting' || adminPage) return null
+  const revision = sessionRevision
 
   const timers: ReturnType<typeof setTimeout>[] = []
   function within<T>(promise: Promise<T>, timeoutMs: number) {
@@ -71,7 +121,7 @@ export async function getAnalyticsContext() {
 
   try {
     const clientId = await within(getGoogleAnalyticsClientId(analytics), 800)
-    if (!clientId) return null
+    if (!clientId || revision !== sessionRevision) return null
     const gtag = (
       window as Window & {
         gtag?: (
@@ -90,6 +140,7 @@ export async function getAnalyticsContext() {
       }),
       300
     )
+    if (revision !== sessionRevision || !collectionEnabled) return null
     return readAnalyticsContext({ clientId, sessionId: sessionId ? String(sessionId) : undefined })
   } catch {
     return null

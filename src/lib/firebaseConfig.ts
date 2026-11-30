@@ -1,7 +1,12 @@
 import { browser } from '$app/env'
 import { initializeApp } from 'firebase/app'
-import { initializeAnalytics, type Analytics } from 'firebase/analytics'
+import {
+  initializeAnalytics,
+  setAnalyticsCollectionEnabled,
+  type Analytics
+} from 'firebase/analytics'
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth'
+import { analyticsExclusionKey, readAnalyticsExclusion } from './analytics-preference'
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_API_KEY,
@@ -15,13 +20,39 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig)
 let analytics: Analytics | undefined
-
-// 開発・プレビューの操作を本番の利用者として数えない。
-if (browser && import.meta.env.PROD && /^(app\.|www\.)?koi-tre\.com$/.test(location.hostname)) {
+let excluded = false
+if (browser) {
+  let storage: Storage | undefined
   try {
-    analytics = initializeAnalytics(app, { config: { send_page_view: false } })
+    storage = localStorage
+  } catch {
+    /* 保存禁止でもページ内の除外を維持する。 */
+  }
+  excluded = readAnalyticsExclusion(new URL(location.href), storage)
+}
+
+export function excludeAnalyticsBrowser() {
+  excluded = true
+  try {
+    localStorage.setItem(analyticsExclusionKey, '1')
+  } catch {
+    /* 次回検証時も除外URLを使う。 */
+  }
+}
+
+// 初回認証と管理者判定が済むまでSDKを初期化せず、自動イベントも外部利用へ混ぜない。
+export function setBrowserAnalyticsEnabled(enabled: boolean) {
+  if (!browser || !import.meta.env.PROD || !/^(app\.|www\.)?koi-tre\.com$/.test(location.hostname))
+    return false
+  const collect = enabled && !excluded
+  try {
+    if (collect && !analytics)
+      analytics = initializeAnalytics(app, { config: { send_page_view: false } })
+    if (analytics) setAnalyticsCollectionEnabled(analytics, collect)
+    return collect && !!analytics
   } catch {
     console.warn('利用状況の計測を初期化できませんでした。')
+    return false
   }
 }
 const auth: Auth | null = browser ? getAuth(app) : null
