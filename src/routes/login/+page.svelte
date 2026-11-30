@@ -14,8 +14,8 @@
   import { readCustomSceneDraft } from '$lib/custom-scene-client'
   import { startPractice } from '$lib/practice-client'
   import { normalizeAdventure } from '$lib/adventure'
-  import { syncCurrentUserToApi, user } from '$lib/stores'
-  import { setAnalyticsUser, trackLogin, trackSignup } from '$lib/analytics'
+  import { initializeSessionAnalytics, syncCurrentUserToApi, user } from '$lib/stores'
+  import { trackLogin, trackSignup } from '$lib/analytics'
   let message = ''
   let pending = false
   let customScene: CustomSceneInput | null = null
@@ -58,7 +58,7 @@
       if (!firebaseUser) {
         const result = await signInWithPopup(auth, provider)
         firebaseUser = result.user
-        await setAnalyticsUser(firebaseUser.uid)
+        await initializeSessionAnalytics(firebaseUser)
         trackLogin(provider.providerId)
         if (getAdditionalUserInfo(result)?.isNewUser) trackSignup(provider.providerId)
       }

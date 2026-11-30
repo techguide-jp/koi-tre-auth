@@ -17,7 +17,7 @@
     pending = true
     try {
       const session = await startGuestPractice(adventure)
-      trackEvent('quick_try_started', { source: 'try' })
+      trackEvent('quick_try_started', { entry_point: 'try' })
       await goto(guestPracticeUrl(session.id))
     } catch (error) {
       message = error instanceof Error ? error.message : '体験を始められませんでした。'

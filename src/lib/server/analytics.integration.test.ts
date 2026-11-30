@@ -6,6 +6,7 @@ import { trackQuestionSubmitted } from './analytics'
 const context = { clientId: '123456789.1793510000', sessionId: '1793510000' }
 
 beforeEach(() => {
+  vi.stubEnv('KOITRE_ADMIN_UIDS', '')
   vi.stubEnv('NODE_ENV', 'production')
   vi.stubEnv('VERCEL_ENV', 'production')
   vi.stubEnv('GA4_MEASUREMENT_ID', 'G-TEST123')
@@ -53,6 +54,13 @@ describe('計測情報付きアクセスキー', () => {
 })
 
 describe('質問保存後の GA4 送信', () => {
+  it('管理者のIDではブラウザーから計測情報を渡されても送らない', async () => {
+    vi.stubEnv('KOITRE_ADMIN_UIDS', 'admin-fixture')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await trackQuestionSubmitted('admin-fixture', context)).toBe('skipped')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
   it('同じ client ID / session ID と匿名化 User-ID だけで質問成功を送る', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetchMock)
@@ -65,7 +73,10 @@ describe('質問保存後の GA4 送信', () => {
       client_id: context.clientId,
       user_id: await getAnalyticsUserId('test-user'),
       events: [
-        { name: 'question_submitted', params: { session_id: context.sessionId, source: 'dify' } }
+        {
+          name: 'question_submitted',
+          params: { session_id: context.sessionId, event_origin: 'practice_server' }
+        }
       ]
     })
     expect(options.body).not.toContain('test-user')

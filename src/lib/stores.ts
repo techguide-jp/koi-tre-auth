@@ -4,7 +4,7 @@ import { writable } from 'svelte/store'
 import { DASHBOARD_POLL_INTERVAL_MS, MONTHLY_USAGE_LIMIT } from '$lib/constants/usage'
 import type { DashboardResponse, DifyAccessKeyResponse } from '$lib/types/api'
 import { auth } from './firebaseConfig'
-import { getAnalyticsContext, setAnalyticsUser, trackEvent } from './analytics'
+import { configureAnalyticsSession, getAnalyticsContext, trackEvent } from './analytics'
 
 interface User {
   uid: string
@@ -154,18 +154,31 @@ async function initializeSession(firebaseUser: FirebaseUser) {
   }
 }
 
+export function initializeSessionAnalytics(firebaseUser: FirebaseUser | null) {
+  return configureAnalyticsSession(firebaseUser?.uid ?? null, async () => {
+    const response = await authenticatedFetch('/api/me/permissions', {
+      signal: AbortSignal.timeout(2000)
+    })
+    const permission = (await response.json()).knowledgeAdmin
+    if (typeof permission !== 'boolean') throw new Error('Invalid permission response')
+    return permission
+  })
+}
+
 if (browser && auth) {
   onAuthStateChanged(auth, (firebaseUser) => {
     authReady.set(true)
     if (firebaseUser) {
       user.set(toAppUser(firebaseUser))
-      void setAnalyticsUser(firebaseUser.uid).then(() => trackEvent('authenticated_visit'))
+      void initializeSessionAnalytics(firebaseUser).then(() => {
+        if (auth?.currentUser?.uid === firebaseUser.uid) trackEvent('authenticated_visit')
+      })
       void initializeSession(firebaseUser)
       return
     }
 
     user.set(null)
-    void setAnalyticsUser(null)
+    void initializeSessionAnalytics(null)
     clearDashboardState()
     stopDashboardPolling()
   })

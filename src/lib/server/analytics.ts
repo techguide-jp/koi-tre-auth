@@ -3,6 +3,7 @@ import {
   readAnalyticsContext,
   type AnalyticsContext
 } from '$lib/analytics-context'
+import { isKnowledgeAdmin } from './knowledge-admin-auth'
 
 async function trackServerEvent(
   eventName: 'question_submitted' | 'practice_completed',
@@ -20,7 +21,8 @@ async function trackServerEvent(
     !measurementId ||
     !/^G-[A-Z0-9]+$/.test(measurementId) ||
     !apiSecret ||
-    !context
+    !context ||
+    isKnowledgeAdmin(uid)
   ) {
     return 'skipped' as const
   }
@@ -41,7 +43,7 @@ async function trackServerEvent(
             name: eventName,
             params: {
               ...(context.sessionId ? { session_id: context.sessionId } : {}),
-              source: 'dify'
+              event_origin: 'practice_server'
             }
           }
         ]
