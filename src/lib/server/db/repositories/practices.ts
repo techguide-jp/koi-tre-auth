@@ -258,10 +258,13 @@ export async function reservePracticeTurn(input: MessageInput, now = new Date())
       .where(eq(practiceTurns.practiceId, input.id))
       .orderBy(practiceTurns.position)
     const replay = turns.find((turn) => turn.requestId === input.requestId)
-    if (replay)
-      return {
-        status: replay.userText === input.text ? ('replay' as const) : ('conflict' as const)
-      }
+    if (replay) {
+      if (replay.userText !== input.text) return { status: 'conflict' as const }
+      // 正常な再送で除外された会話も、その後の完了を計上しない。
+      if (input.closeReferral && session.referralPartnerId && !session.referralClosed)
+        await tx.update(practices).set({ referralClosed: true }).where(eq(practices.id, input.id))
+      return { status: 'replay' as const }
+    }
     if (session.completedAt || turns.length >= practiceTurnLimit(session.adventure))
       return { status: 'complete' as const }
     if (session.pendingUntil && session.pendingUntil > now) return { status: 'pending' as const }

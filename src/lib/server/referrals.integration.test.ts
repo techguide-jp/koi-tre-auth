@@ -460,79 +460,106 @@ describe('会話の紹介紐付けと成果', () => {
     await measureReferralPractice(id, 'practice')
     expect(await db.select().from(schema.referralEvents)).toHaveLength(0)
   })
-  it('紹介機能を停止中に完了した通常練習を、再開後の再送で計上しない', async () => {
-    const p = await partner(),
-      { jar } = await visit(p),
-      id = randomUUID()
-    const send = (path: string, body: unknown) =>
-      event(path, { method: 'POST', token: 'visitor', body, measure: true, jar }) as never
-    await practiceApi(send('/api/me/practices', { id, sceneId: 'cafe' }))
-    const path = `/api/me/practices/${id}/messages`
-    const message = (expectedTurn: number) => ({
-      requestId: randomUUID(),
-      text: '今日はお会いできてうれしいです。',
-      expectedTurn
-    })
-    for (const turn of [0, 1]) {
-      const response = await practiceMessageApi(send(path, message(turn)))
-      expect(response.status).toBe(200)
-    }
-    const final = message(2)
-    vi.stubEnv('REFERRALS_ENABLED', 'false')
-    const completed = await practiceMessageApi(send(path, final))
-    expect(completed.status).toBe(200)
-    expect(await completed.json()).toMatchObject({ id, completedAt: now.toISOString() })
-    vi.stubEnv('REFERRALS_ENABLED', 'true')
-    const replay = await practiceMessageApi(send(path, final))
-    expect(replay.status).toBe(200)
-    expect(await replay.json()).toMatchObject({ id, completedAt: now.toISOString() })
-    expect(
-      (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals
-    ).toMatchObject({
-      practice_started: 1,
-      practice_completed: 0
-    })
-  })
   it.each([
-    { reason: '認証確認に失敗した', token: 'invalid', measure: true },
-    { reason: '計測除外を指定した', token: undefined, measure: false }
-  ])('$reason 体験の完了を、匿名での再送で計上しない', async ({ token, measure }) => {
-    const p = await partner(),
-      { jar } = await visit(p),
-      id = randomUUID()
-    const started = await guestPracticeApi(
-      event('/api/guest/practices', {
-        method: 'POST',
-        body: {
-          id,
-          sceneId: 'adventure',
-          adventure: { version: 1, characterId: 'aoi', episodeId: 'aoi-1', turns: 3 }
-        },
-        measure: true,
-        jar
-      }) as never
-    )
-    expect(started.status).toBe(200)
-    const path = `/api/guest/practices/${id}/messages`
-    const body = {
-      requestId: randomUUID(),
-      text: '今日はお会いできてうれしいです。',
-      expectedTurn: 0
+    { timing: '最終発言', excludedReplay: false },
+    { timing: '保存済み発言の再送', excludedReplay: true }
+  ])(
+    '$timing が紹介機能の停止中なら、再開後に通常練習の完了を計上しない',
+    async ({ excludedReplay }) => {
+      const p = await partner(),
+        { jar } = await visit(p),
+        id = randomUUID()
+      const send = (path: string, body: unknown) =>
+        event(path, { method: 'POST', token: 'visitor', body, measure: true, jar }) as never
+      await practiceApi(send('/api/me/practices', { id, sceneId: 'cafe' }))
+      const path = `/api/me/practices/${id}/messages`
+      const message = (expectedTurn: number) => ({
+        requestId: randomUUID(),
+        text: '今日はお会いできてうれしいです。',
+        expectedTurn
+      })
+      const first = message(0)
+      for (const body of [first, message(1)]) {
+        const response = await practiceMessageApi(send(path, body))
+        expect(response.status).toBe(200)
+      }
+      const final = message(2)
+      vi.stubEnv('REFERRALS_ENABLED', 'false')
+      if (excludedReplay) {
+        expect((await practiceMessageApi(send(path, first))).status).toBe(200)
+        vi.stubEnv('REFERRALS_ENABLED', 'true')
+      }
+      const completed = await practiceMessageApi(send(path, final))
+      expect(completed.status).toBe(200)
+      expect(await completed.json()).toMatchObject({ id, completedAt: now.toISOString() })
+      vi.stubEnv('REFERRALS_ENABLED', 'true')
+      const replay = await practiceMessageApi(send(path, final))
+      expect(replay.status).toBe(200)
+      expect(await replay.json()).toMatchObject({ id, completedAt: now.toISOString() })
+      expect(
+        (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals
+      ).toMatchObject({
+        practice_started: 1,
+        practice_completed: 0
+      })
     }
-    const completed = await guestMessageApi(
-      event(path, { method: 'POST', body, token, measure, jar }) as never
-    )
-    expect(completed.status).toBe(200)
-    expect(await completed.json()).toMatchObject({ id, completedAt: now.toISOString() })
-    const replay = await guestMessageApi(
-      event(path, { method: 'POST', body, measure: true, jar }) as never
-    )
-    expect(replay.status).toBe(200)
-    expect(await replay.json()).toMatchObject({ id, completedAt: now.toISOString() })
-    expect(
-      (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals
-    ).toMatchObject({ trial_opened: 1, trial_completed: 0 })
-  })
+  )
+  it.each([
+    { reason: '認証確認に失敗して保存', token: 'invalid', measure: true, excludedReplay: false },
+    { reason: '計測除外を指定して保存', token: undefined, measure: false, excludedReplay: false },
+    { reason: '計測除外を指定して再送', token: undefined, measure: false, excludedReplay: true }
+  ])(
+    '$reason した体験は、匿名で再送しても件数を増やさない',
+    async ({ token, measure, excludedReplay }) => {
+      const p = await partner(),
+        { jar } = await visit(p),
+        id = randomUUID()
+      const started = await guestPracticeApi(
+        event('/api/guest/practices', {
+          method: 'POST',
+          body: {
+            id,
+            sceneId: 'adventure',
+            adventure: { version: 1, characterId: 'aoi', episodeId: 'aoi-1', turns: 3 }
+          },
+          measure: true,
+          jar
+        }) as never
+      )
+      expect(started.status).toBe(200)
+      const path = `/api/guest/practices/${id}/messages`
+      const body = {
+        requestId: randomUUID(),
+        text: '今日はお会いできてうれしいです。',
+        expectedTurn: 0
+      }
+      if (excludedReplay)
+        expect(
+          (
+            await guestMessageApi(
+              event(path, { method: 'POST', body, measure: true, jar }) as never
+            )
+          ).status
+        ).toBe(200)
+      const completed = await guestMessageApi(
+        event(path, { method: 'POST', body, token, measure, jar }) as never
+      )
+      expect(completed.status).toBe(200)
+      expect(await completed.json()).toMatchObject({ id, completedAt: now.toISOString() })
+      const replay = await guestMessageApi(
+        event(path, { method: 'POST', body, measure: true, jar }) as never
+      )
+      expect(replay.status).toBe(200)
+      expect(await replay.json()).toMatchObject({ id, completedAt: now.toISOString() })
+      const saved = await db.query.guestPractices.findFirst({
+        where: eq(schema.guestPractices.id, id)
+      })
+      expect(saved?.referralClosed).toBe(true)
+      expect(
+        (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals
+      ).toMatchObject({ trial_opened: 1, trial_completed: excludedReplay ? 1 : 0 })
+    }
+  )
   it('JSTの境界と、開始と完了の異なる期間をそれぞれ集計する', async () => {
     const p = await partner()
     await db.insert(schema.referralEvents).values([

@@ -279,6 +279,11 @@ export async function reserveGuestTurn(input: GuestMessage, rate: RateContext, n
     if (replay) {
       if (replay.userText !== input.text || replay.position !== input.expectedTurn + 1)
         throw error(409, '内容を変えた場合は新しい送信としてお試しください。')
+      if (input.closeReferral && row.referralPartnerId && !row.referralClosed)
+        await tx
+          .update(guestPractices)
+          .set({ referralClosed: true })
+          .where(eq(guestPractices.id, row.id))
       return { status: 'replay' as const, session: guestPracticeView(row) }
     }
     if (row.state.completedAt)
