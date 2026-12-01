@@ -39,6 +39,7 @@ export function excludeAnalyticsBrowser() {
     /* 次回検証時も除外URLを使う。 */
   }
 }
+export const isAnalyticsBrowserExcluded = () => excluded
 
 // 初回認証と管理者判定が済むまでSDKを初期化せず、自動イベントも外部利用へ混ぜない。
 export function setBrowserAnalyticsEnabled(enabled: boolean) {

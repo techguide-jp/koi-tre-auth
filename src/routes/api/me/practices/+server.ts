@@ -12,6 +12,7 @@ import {
   getPracticeOverview
 } from '$lib/server/db/repositories/practices'
 import { findUserByFirebaseUid, upsertUser } from '$lib/server/db/repositories/users'
+import { currentReferral } from '$lib/server/referral-service'
 import {
   privateJson,
   readPracticeBody,
@@ -24,7 +25,8 @@ export const GET: RequestHandler = async ({ request }) => {
   return privateJson(await getPracticeOverview(actor.uid, new Date(), adminPracticeAccess(actor)))
 }
 
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async (event) => {
+  const { request } = event
   const actor = await requireFirebaseUser(request)
   requirePracticeAvailable()
   const body = await readPracticeBody(request)
@@ -63,7 +65,8 @@ export const POST: RequestHandler = async ({ request }) => {
     customScene,
     adventure,
     undefined,
-    adminPlay
+    adminPlay,
+    await currentReferral(event)
   )
   if (created === 'locked') throw error(403, '前のエピソードの合格点を満たすと、この話が開きます。')
   if (created === 'affinity')

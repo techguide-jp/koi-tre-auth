@@ -78,6 +78,13 @@
       "when": 1794460574066,
       "tag": "0010_practice_tip_collection",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796137351656,
+      "tag": "0011_robust_stone_men",
+      "breakpoints": true
     }
   ]
 }

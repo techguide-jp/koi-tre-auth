@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { MAX_MESSAGE_LENGTH } from '$lib/practice'
 import { submitGuestMessage } from '$lib/server/guest-practice-service'
+import { measureReferralPractice } from '$lib/server/referral-service'
 import {
   guestRateContext,
   requireGuestOrigin,
@@ -41,5 +42,6 @@ export const POST: RequestHandler = async (event) => {
     },
     guestRateContext(event.getClientAddress())
   )
+  await measureReferralPractice(event.request, event.params.id, 'guest')
   return privateJson(result.session, result.pending ? 202 : 200)
 }

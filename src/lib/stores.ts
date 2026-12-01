@@ -4,7 +4,12 @@ import { writable } from 'svelte/store'
 import { DASHBOARD_POLL_INTERVAL_MS, MONTHLY_USAGE_LIMIT } from '$lib/constants/usage'
 import type { DashboardResponse, DifyAccessKeyResponse } from '$lib/types/api'
 import { auth } from './firebaseConfig'
-import { configureAnalyticsSession, getAnalyticsContext, trackEvent } from './analytics'
+import {
+  configureAnalyticsSession,
+  getAnalyticsContext,
+  trackEvent,
+  canMeasureReferral
+} from './analytics'
 
 interface User {
   uid: string
@@ -42,6 +47,13 @@ export async function authenticatedFetch(input: RequestInfo | URL, init: Request
   const token = await firebaseUser.getIdToken()
   const headers = new Headers(init.headers)
   headers.set('Authorization', `Bearer ${token}`)
+  if (
+    typeof input === 'string' &&
+    input.startsWith('/api/me/practices') &&
+    init.method === 'POST'
+  ) {
+    headers.set('x-koi-measurement', (await canMeasureReferral()) ? 'external' : 'excluded')
+  }
 
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')

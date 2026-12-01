@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { guestAdventure } from '$lib/guest-practice'
 import { createGuestPractice } from '$lib/server/db/repositories/guest-practices'
+import { currentReferral, measureReferralPractice } from '$lib/server/referral-service'
 import {
   guestRateContext,
   newGuestSession,
@@ -29,8 +30,11 @@ export const POST: RequestHandler = async (event) => {
     current ?? fresh!,
     body.id,
     adventure,
-    guestRateContext(event.getClientAddress())
+    guestRateContext(event.getClientAddress()),
+    undefined,
+    await currentReferral(event)
   )
   if (fresh) setGuestCookie(event, fresh.token)
+  await measureReferralPractice(event.request, session.id, 'guest')
   return privateJson(session)
 }

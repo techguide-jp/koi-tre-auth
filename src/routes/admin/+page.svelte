@@ -5,6 +5,12 @@
   <p>Koi-Tre 運営管理</p>
   <h1>サービスの今を見渡す</h1>
   <div class="cards">
+    <a class="card" href="/admin/referrals"
+      ><span>協業先と紹介の入口</span>
+      <h2>紹介元の管理</h2>
+      <p>専用リンク・QRを発行し、紹介後の体験と練習の利用を確認する。</p>
+      <strong>紹介元を確認する →</strong></a
+    >
     <a class="card" href="/admin/users"
       ><span>アカウントと進行</span>
       <h2>利用者情報</h2>

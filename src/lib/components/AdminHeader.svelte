@@ -7,19 +7,22 @@
   import AdminNavigation from './AdminNavigation.svelte'
   let pending = false
   let message = ''
-  let current: 'home' | 'knowledge' | 'characters' | 'users' | 'billing' | 'usage' = 'home'
+  let current: 'home' | 'knowledge' | 'characters' | 'users' | 'billing' | 'usage' | 'referrals' =
+    'home'
   const routeState = toStore(() => ({ url: page.url }))
-  $: current = $routeState.url.pathname.startsWith('/admin/users')
-    ? 'users'
-    : $routeState.url.pathname.startsWith('/admin/billing')
-      ? 'billing'
-      : $routeState.url.pathname.startsWith('/admin/usage')
-        ? 'usage'
-        : $routeState.url.pathname.startsWith('/admin/knowledge')
-          ? 'knowledge'
-          : $routeState.url.pathname.startsWith('/admin/characters')
-            ? 'characters'
-            : 'home'
+  $: current = $routeState.url.pathname.startsWith('/admin/referrals')
+    ? 'referrals'
+    : $routeState.url.pathname.startsWith('/admin/users')
+      ? 'users'
+      : $routeState.url.pathname.startsWith('/admin/billing')
+        ? 'billing'
+        : $routeState.url.pathname.startsWith('/admin/usage')
+          ? 'usage'
+          : $routeState.url.pathname.startsWith('/admin/knowledge')
+            ? 'knowledge'
+            : $routeState.url.pathname.startsWith('/admin/characters')
+              ? 'characters'
+              : 'home'
   async function logout() {
     if (!auth || pending) return
     pending = true

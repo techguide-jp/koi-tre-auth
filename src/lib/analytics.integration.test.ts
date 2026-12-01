@@ -6,7 +6,8 @@ const sdk = vi.hoisted(() => ({
   setUserId: vi.fn(),
   getClientId: vi.fn(),
   enable: vi.fn(),
-  exclude: vi.fn()
+  exclude: vi.fn(),
+  isExcluded: vi.fn()
 }))
 
 vi.mock('./firebaseConfig', () => ({
@@ -14,7 +15,8 @@ vi.mock('./firebaseConfig', () => ({
     return sdk.analytics
   },
   setBrowserAnalyticsEnabled: sdk.enable,
-  excludeAnalyticsBrowser: sdk.exclude
+  excludeAnalyticsBrowser: sdk.exclude,
+  isAnalyticsBrowserExcluded: sdk.isExcluded
 }))
 vi.mock('firebase/analytics', () => ({
   logEvent: sdk.logEvent,
@@ -24,6 +26,7 @@ vi.mock('firebase/analytics', () => ({
 
 import {
   getAnalyticsContext,
+  canMeasureReferral,
   configureAnalyticsSession,
   setAnalyticsUser,
   trackLogin,
@@ -38,6 +41,8 @@ beforeEach(async () => {
   sdk.analytics = {}
   sdk.getClientId.mockResolvedValue('123456789.1793510000')
   sdk.enable.mockImplementation((enabled: boolean) => enabled)
+  sdk.isExcluded.mockReturnValue(false)
+  vi.stubEnv('VITE_REFERRAL_TEST_MODE', 'false')
   vi.stubGlobal('window', { location: { origin: 'https://app.koi-tre.com' } })
   vi.stubGlobal('document', { title: 'Koi-Tre' })
   trackPageView(new URL('https://app.koi-tre.com/'), '')
@@ -48,9 +53,36 @@ beforeEach(async () => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('ブラウザ計測', () => {
+  it('紹介計測も権限判定を待ち、運営者・管理画面・除外・計測不能を成果に含めない', async () => {
+    let resolve!: (value: boolean) => void
+    const checking = configureAnalyticsSession(
+      'referral-admin',
+      () =>
+        new Promise((r) => {
+          resolve = r
+        })
+    )
+    const allowed = canMeasureReferral()
+    resolve(true)
+    await checking
+    expect(await allowed).toBe(false)
+    await configureAnalyticsSession('referral-visitor', async () => false)
+    expect(await canMeasureReferral()).toBe(true)
+    trackPageView(new URL('https://app.koi-tre.com/admin/referrals'), '')
+    expect(await canMeasureReferral()).toBe(false)
+    trackPageView(new URL('https://app.koi-tre.com/try'), '')
+    sdk.isExcluded.mockReturnValue(true)
+    expect(await canMeasureReferral()).toBe(false)
+    sdk.isExcluded.mockReturnValue(false)
+    sdk.enable.mockReturnValue(false)
+    await configureAnalyticsSession('referral-unavailable', async () => false)
+    expect(await canMeasureReferral()).toBe(false)
+  })
+
   it('初回権限確認が終わるまで待ち、管理者のページとIDを送信しない', async () => {
     let resolve!: (value: boolean) => void
     const task = configureAnalyticsSession(
