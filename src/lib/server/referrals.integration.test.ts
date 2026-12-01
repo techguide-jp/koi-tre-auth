@@ -12,7 +12,8 @@ import {
   readReferralVisit,
   recordReferralView,
   pruneReferralData,
-  referralReport
+  referralReport,
+  listReferrals
 } from './db/repositories/referrals'
 import { measureReferralPractice, acceptReferral, currentReferral } from './referral-service'
 import { POST as createApi, GET as listApi } from '../../routes/api/admin/referrals/+server'
@@ -128,6 +129,25 @@ async function visit(p: Awaited<ReturnType<typeof partner>>, jar = new Map<strin
 }
 
 describe('紹介元の公開と権限', () => {
+  it('管理名・公開名の名前検索をどちらも公開状態で絞り込む', async () => {
+    const matching = '合同紹介先'
+    async function create(name: string, publicName: string, status: 'active' | 'paused' | 'draft') {
+      const draft = await createReferral({ ...input, name, publicName }, admin)
+      return updateReferral(draft.id, { ...input, name, publicName, status }, draft.revision, admin)
+    }
+    const activeName = await create(matching, '公開名A', 'active')
+    const activePublic = await create('管理名B', matching, 'active')
+    const paused = await create(matching, '公開名C', 'paused')
+    await create(matching, '公開名D', 'draft')
+    expect((await listReferrals(7, matching, 'active')).partners.map((p) => p.id).sort()).toEqual(
+      [activeName.id, activePublic.id].sort()
+    )
+    expect((await listReferrals(7, matching, 'paused')).partners.map((p) => p.id)).toEqual([
+      paused.id
+    ])
+    expect((await listReferrals(7, matching, 'all')).partners).toHaveLength(4)
+  })
+
   it('登録は下書きから始まり、公開情報にはメモも管理名も含めない', async () => {
     const p = await createReferral({ ...input, status: 'active' }, admin)
     expect(p.status).toBe('draft')

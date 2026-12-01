@@ -220,7 +220,7 @@ export async function listReferrals(days: 7 | 30, query: string, status: string)
   const conditions: SQL[] = []
   if (query)
     conditions.push(
-      sql`position(${query} in ${referralPartners.name}) > 0 or position(${query} in ${referralPartners.publicName}) > 0`
+      sql`(position(${query} in ${referralPartners.name}) > 0 or position(${query} in ${referralPartners.publicName}) > 0)`
     )
   if (status !== 'all')
     conditions.push(eq(referralPartners.status, status as ReferralInput['status']))
