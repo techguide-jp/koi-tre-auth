@@ -10,7 +10,12 @@ import {
   pruneReferralData,
   type ReferralContext
 } from './db/repositories/referrals'
-import { referralCollectionAllowed, referralCookie, referralsEnabled } from './referral-request'
+import {
+  referralCollectionAllowed,
+  referralCookie,
+  referralDataEnvironment,
+  referralsEnabled
+} from './referral-request'
 
 type ContextEvent = Pick<RequestEvent, 'cookies' | 'request' | 'url'>
 const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -56,19 +61,14 @@ export async function acceptReferral(
       sameSite: 'lax',
       maxAge: Math.max(0, Math.floor((result.expiresAt.getTime() - now.getTime()) / 1000))
     })
+  await maintainReferrals(now)
   return { accepted: true, partnerId: result.partnerId }
 }
 
 // 記録と送信済み印を同じ補助transactionに閉じ、会話保存を巻き戻さない。
 // 印は会話と一緒に保持するため、90日後の再送でも集計が増えない。
-export async function measureReferralPractice(
-  request: Request,
-  id: string,
-  kind: 'guest' | 'practice'
-) {
-  if (!referralsEnabled()) return
+export async function measureReferralPractice(id: string, kind: 'guest' | 'practice') {
   try {
-    const allowed = await referralCollectionAllowed(request)
     await getDb().transaction(async (tx) => {
       const table = kind === 'guest' ? guestPractices : practices
       const [row] = await tx
@@ -92,11 +92,7 @@ export async function measureReferralPractice(
         .where(eq(table.id, id))
         .for('update')
       if (!row?.partnerId || row.closed) return
-      if (!allowed) {
-        // 途中で計測除外にした会話を、後日の再送でさかのぼって送らない。
-        await tx.update(table).set({ referralClosed: true }).where(eq(table.id, id))
-        return
-      }
+      const { partnerId } = row
       const events: { metric: ReferralMetric; at: Date }[] = []
       if (kind === 'guest') {
         events.push({ metric: 'trial_opened', at: row.createdAt })
@@ -107,30 +103,33 @@ export async function measureReferralPractice(
         if (row.completedAt)
           events.push({ metric: 'practice_completed', at: new Date(row.completedAt) })
       }
-      const recorded = [...row.recorded]
-      for (const e of events) {
-        if (recorded.includes(e.metric)) continue
-        await tx
-          .insert(referralEvents)
-          .values({
+      const unrecorded = events.filter((event) => !row.recorded.includes(event.metric))
+      if (!unrecorded.length) return
+      await tx
+        .insert(referralEvents)
+        .values(
+          unrecorded.map((e) => ({
             id: e.metric + ':' + id,
-            partnerId: row.partnerId,
+            partnerId,
             metric: e.metric,
             occurredAt: e.at
-          })
-          .onConflictDoNothing()
-        recorded.push(e.metric)
-      }
-      await tx.update(table).set({ referralRecorded: recorded }).where(eq(table.id, id))
+          }))
+        )
+        .onConflictDoNothing()
+      await tx
+        .update(table)
+        .set({ referralRecorded: [...row.recorded, ...unrecorded.map((event) => event.metric)] })
+        .where(eq(table.id, id))
     })
   } catch {
     console.warn('紹介経由の利用を記録できませんでした。会話の保存結果は維持します。')
   }
 }
-export async function maintainReferrals() {
-  if (!referralsEnabled()) return
+export async function maintainReferrals(now = new Date()) {
+  // 紹介の受付を停止しても保存期間は延ばさず、体験開始時の整理を続ける。
+  if (!referralDataEnvironment()) return
   try {
-    await pruneReferralData()
+    await pruneReferralData(now)
   } catch {
     console.warn('紹介データの保持期間整理を完了できませんでした。')
   }

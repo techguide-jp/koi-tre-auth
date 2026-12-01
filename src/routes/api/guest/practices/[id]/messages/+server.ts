@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types'
 import { MAX_MESSAGE_LENGTH } from '$lib/practice'
 import { submitGuestMessage } from '$lib/server/guest-practice-service'
 import { measureReferralPractice } from '$lib/server/referral-service'
+import { referralPracticeDecision } from '$lib/server/referral-request'
 import {
   guestRateContext,
   requireGuestOrigin,
@@ -32,16 +33,19 @@ export const POST: RequestHandler = async (event) => {
     Number(body.expectedTurn) >= 3
   )
     throw error(400, '1〜1000文字で返答を入力してください。')
+  const referral = await referralPracticeDecision(event.request)
   const result = await submitGuestMessage(
     {
       sessionId: session.id,
       id: event.params.id,
       requestId: body.requestId,
       expectedTurn: Number(body.expectedTurn),
-      text: body.text.trim()
+      text: body.text.trim(),
+      closeReferral: referral === 'close'
     },
     guestRateContext(event.getClientAddress())
   )
-  await measureReferralPractice(event.request, event.params.id, 'guest')
+  if (referral === 'record' && !result.pending)
+    await measureReferralPractice(event.params.id, 'guest')
   return privateJson(result.session, result.pending ? 202 : 200)
 }

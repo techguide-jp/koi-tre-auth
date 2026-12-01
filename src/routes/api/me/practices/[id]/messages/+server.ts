@@ -7,6 +7,7 @@ import { requireFirebaseUser } from '$lib/server/request-auth'
 import { submitPracticeMessage } from '$lib/server/practice-service'
 import { isKnowledgeAdmin } from '$lib/server/knowledge-admin-auth'
 import { measureReferralPractice } from '$lib/server/referral-service'
+import { referralPracticeDecision } from '$lib/server/referral-request'
 import {
   privateJson,
   readPracticeBody,
@@ -29,6 +30,7 @@ export const POST: RequestHandler = async ({ request, params }) => {
     Number(body.expectedTurn) >= MAX_PRACTICE_TURNS
   )
     throw error(400, '1〜1000文字で返答を入力してください。')
+  const referral = await referralPracticeDecision(request, actor)
   const result = await submitPracticeMessage(
     {
       uid: actor.uid,
@@ -36,11 +38,12 @@ export const POST: RequestHandler = async ({ request, params }) => {
       id: params.id,
       requestId: body.requestId,
       text: body.text.trim(),
-      expectedTurn: Number(body.expectedTurn)
+      expectedTurn: Number(body.expectedTurn),
+      closeReferral: referral === 'close'
     },
     // ブラウザーからIDを直接渡されても、既存の管理者判定で運営者の練習を除外する。
     isKnowledgeAdmin(actor.uid, actor) ? null : readAnalyticsContext(body.analyticsContext)
   )
-  await measureReferralPractice(request, params.id, 'practice')
+  if (referral === 'record' && !result.pending) await measureReferralPractice(params.id, 'practice')
   return privateJson(practiceForActor(result.session, actor), result.pending ? 202 : 200)
 }

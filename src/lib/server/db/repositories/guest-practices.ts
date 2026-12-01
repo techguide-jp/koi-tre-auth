@@ -26,6 +26,7 @@ import type { ReferralContext } from './referrals'
 type GuestRow = typeof guestPractices.$inferSelect
 type RateContext = { day: string; hash: string }
 export type GuestMessage = {
+  closeReferral?: boolean
   id: string
   sessionId: string
   requestId: string
@@ -278,6 +279,11 @@ export async function reserveGuestTurn(input: GuestMessage, rate: RateContext, n
     if (replay) {
       if (replay.userText !== input.text || replay.position !== input.expectedTurn + 1)
         throw error(409, '内容を変えた場合は新しい送信としてお試しください。')
+      if (input.closeReferral && row.referralPartnerId && !row.referralClosed)
+        await tx
+          .update(guestPractices)
+          .set({ referralClosed: true })
+          .where(eq(guestPractices.id, row.id))
       return { status: 'replay' as const, session: guestPracticeView(row) }
     }
     if (row.state.completedAt)
@@ -342,6 +348,8 @@ export async function finishGuestTurn(
     await tx
       .update(guestPractices)
       .set({
+        // 完了と同時に除外を確定し、並行する再送で完了だけが先に計上されるのを防ぐ。
+        ...(row.referralPartnerId && input.closeReferral ? { referralClosed: true } : {}),
         pendingToken: null,
         state: {
           ...row.state,
