@@ -3,7 +3,6 @@ import type { RequestHandler } from './$types'
 import { requireKnowledgeAdmin } from '$lib/server/knowledge-admin-auth'
 import { privateJson } from '$lib/server/practice-request'
 import { listReferrals, createReferral } from '$lib/server/db/repositories/referrals'
-import { maintainReferrals } from '$lib/server/referral-service'
 import { referralStatuses } from '$lib/referral'
 import {
   referralsEnabled,
@@ -25,13 +24,12 @@ export const GET: RequestHandler = async ({ request, url }) => {
     (status !== 'all' && !referralStatuses.includes(status as (typeof referralStatuses)[number]))
   )
     throw error(400, '検索条件を確認してください。')
-  return referralOperation(async () => {
-    await maintainReferrals()
-    return privateJson({
+  return referralOperation(async () =>
+    privateJson({
       enabled: referralsEnabled(),
       ...(await listReferrals(days, query, status))
     })
-  })
+  )
 }
 export const POST: RequestHandler = async (event) => {
   requireReferralOrigin(event)

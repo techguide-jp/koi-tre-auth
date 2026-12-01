@@ -26,6 +26,7 @@ import type { ReferralContext } from './referrals'
 type GuestRow = typeof guestPractices.$inferSelect
 type RateContext = { day: string; hash: string }
 export type GuestMessage = {
+  closeReferral?: boolean
   id: string
   sessionId: string
   requestId: string
@@ -342,6 +343,8 @@ export async function finishGuestTurn(
     await tx
       .update(guestPractices)
       .set({
+        // 完了と同時に除外を確定し、並行する再送で完了だけが先に計上されるのを防ぐ。
+        ...(row.referralPartnerId && input.closeReferral ? { referralClosed: true } : {}),
         pendingToken: null,
         state: {
           ...row.state,

@@ -237,6 +237,7 @@ export async function createPractice(
 export interface MessageInput {
   // APIが確認済みトークンから設定する。送信本文のフラグは採用しない。
   adminPlay?: boolean
+  closeReferral?: boolean
   uid: string
   id: string
   requestId: string
@@ -445,6 +446,8 @@ export async function finishPracticeTurn(
             : session.creditCost,
         chargedAt: session.chargedAt ?? now,
         completedAt: final ? now : null,
+        // 保存と同時に除外を確定し、後から再送されても成果に含めない。
+        ...(session.referralPartnerId && input.closeReferral ? { referralClosed: true } : {}),
         reward,
         storyEnding,
         pendingRequestId: null,

@@ -255,7 +255,9 @@ export async function pruneReferralData(now = new Date()) {
             .select({ id: referralEvents.id })
             .from(referralEvents)
             .where(lt(referralEvents.occurredAt, cutoff))
+            .orderBy(referralEvents.occurredAt, referralEvents.id)
             .limit(200)
+            .for('update', { skipLocked: true })
         )
       )
       .returning()
@@ -270,17 +272,20 @@ export async function pruneReferralData(now = new Date()) {
       row.count++
       totals.set(key, row)
     }
-    for (const value of totals.values())
+    const counts = [...totals.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, value]) => value)
+    if (counts.length)
       await tx
         .insert(referralDailyCounts)
-        .values(value)
+        .values(counts)
         .onConflictDoUpdate({
           target: [
             referralDailyCounts.partnerId,
             referralDailyCounts.day,
             referralDailyCounts.metric
           ],
-          set: { count: sql`${referralDailyCounts.count} + ${value.count}` }
+          set: { count: sql`${referralDailyCounts.count} + excluded.count` }
         })
     await tx
       .delete(referralVisits)
@@ -291,7 +296,9 @@ export async function pruneReferralData(now = new Date()) {
             .select({ id: referralVisits.id })
             .from(referralVisits)
             .where(lt(referralVisits.expiresAt, cutoff))
+            .orderBy(referralVisits.expiresAt, referralVisits.id)
             .limit(100)
+            .for('update', { skipLocked: true })
         )
       )
   })

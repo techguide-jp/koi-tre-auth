@@ -21,7 +21,10 @@ import { GET as detailApi } from '../../routes/api/admin/referrals/[id]/+server'
 import { GET as csvApi } from '../../routes/api/admin/referrals/[id]/csv/+server'
 import { GET as qrApi } from '../../routes/api/admin/referrals/[id]/qr/+server'
 import { POST as viewApi } from '../../routes/api/referrals/visits/+server'
+import { POST as guestPracticeApi } from '../../routes/api/guest/practices/+server'
+import { POST as guestMessageApi } from '../../routes/api/guest/practices/[id]/messages/+server'
 import { POST as practiceApi } from '../../routes/api/me/practices/+server'
+import { POST as practiceMessageApi } from '../../routes/api/me/practices/[id]/messages/+server'
 import { createGuestPractice } from './db/repositories/guest-practices'
 import { submitGuestMessage, claimGuestPractice } from './guest-practice-service'
 import { newGuestSession } from './guest-request'
@@ -105,7 +108,9 @@ function event(
       headers: {
         origin: 'https://app.koi-tre.com',
         ...(options.token ? { authorization: 'Bearer ' + options.token } : {}),
-        ...(options.measure ? { 'x-koi-measurement': 'external' } : {})
+        ...(options.measure === undefined
+          ? {}
+          : { 'x-koi-measurement': options.measure ? 'external' : 'excluded' })
       },
       ...(options.body ? { body: JSON.stringify(options.body) } : {})
     }),
@@ -213,6 +218,85 @@ describe('紹介元の公開と権限', () => {
   })
 })
 describe('紹介リンクの受付と保持', () => {
+  it('紹介受付で古い詳細を200件ずつ日別件数へ集約し、期限切れの訪問を整理する', async () => {
+    const p = await partner(),
+      { jar, context } = await visit(p)
+    await db.insert(schema.referralEvents).values(
+      Array.from({ length: 200 }, () => ({
+        id: randomUUID(),
+        partnerId: p.id,
+        metric: 'page_view' as const,
+        occurredAt: new Date(now.getTime() + 1)
+      }))
+    )
+    vi.setSystemTime(new Date(now.getTime() + 121 * 86400000))
+    async function acceptVisit() {
+      const response = await viewApi(
+        event('/api/referrals/visits', {
+          method: 'POST',
+          measure: true,
+          body: { code: p.code, requestId: randomUUID() },
+          jar
+        }) as never
+      )
+      expect(await response.json()).toMatchObject({ accepted: true, partnerId: p.id })
+    }
+
+    await acceptVisit()
+    expect(await db.select().from(schema.referralDailyCounts)).toEqual(
+      expect.arrayContaining([
+        { partnerId: p.id, day: '2026-12-02', metric: 'page_view', count: 199 },
+        { partnerId: p.id, day: '2026-12-02', metric: 'visit', count: 1 }
+      ])
+    )
+    const visits = await db.select().from(schema.referralVisits)
+    expect(visits).toHaveLength(1)
+    expect(visits[0].id).not.toBe(context.referralVisitId)
+
+    await acceptVisit()
+    const archived = await db.select().from(schema.referralDailyCounts)
+    expect(archived.find((row) => row.metric === 'page_view')?.count).toBe(201)
+    expect(archived.find((row) => row.metric === 'visit')?.count).toBe(1)
+    const events = await db.select().from(schema.referralEvents)
+    expect(events.map((row) => row.metric).sort()).toEqual(['page_view', 'page_view', 'visit'])
+    expect(events.every((row) => row.occurredAt.getTime() === Date.now())).toBe(true)
+  })
+
+  it('紹介機能を停止しても本番の体験開始で整理し、Previewや管理一覧の取得では整理しない', async () => {
+    const p = await partner()
+    await visit(p)
+    vi.setSystemTime(new Date(now.getTime() + 121 * 86400000))
+    const list = await listApi(event('/api/admin/referrals', { token: 'admin' }) as never)
+    expect(list.ok).toBe(true)
+    expect(await db.select().from(schema.referralEvents)).toHaveLength(2)
+
+    async function startTrial() {
+      const response = await guestPracticeApi(
+        event('/api/guest/practices', {
+          method: 'POST',
+          body: {
+            id: randomUUID(),
+            sceneId: 'adventure',
+            adventure: { version: 1, characterId: 'aoi', episodeId: 'aoi-1', turns: 3 }
+          }
+        }) as never
+      )
+      expect(response.ok).toBe(true)
+    }
+
+    vi.stubEnv('REFERRALS_TEST_MODE', 'false')
+    vi.stubEnv('VERCEL_ENV', 'preview')
+    await startTrial()
+    expect(await db.select().from(schema.referralEvents)).toHaveLength(2)
+
+    vi.stubEnv('VERCEL_ENV', 'production')
+    vi.stubEnv('REFERRALS_ENABLED', 'false')
+    await startTrial()
+    expect(await db.select().from(schema.referralEvents)).toHaveLength(0)
+    expect(await db.select().from(schema.referralVisits)).toHaveLength(0)
+    expect(await db.select().from(schema.referralDailyCounts)).toHaveLength(2)
+  })
+
   it('再表示・再送・別紹介元・無効化・期限切れを区別する', async () => {
     const a = await partner(),
       { e, jar, context } = await visit(a)
@@ -292,7 +376,7 @@ describe('紹介リンクの受付と保持', () => {
 describe('会話の紹介紐付けと成果', () => {
   it('体験の完了・ログイン後保存・再送で通常練習へ二重計上しない', async () => {
     const p = await partner(),
-      { e, context } = await visit(p)
+      { context } = await visit(p)
     const session = newGuestSession(now),
       id = randomUUID()
     await createGuestPractice(
@@ -303,7 +387,7 @@ describe('会話の紹介紐付けと成果', () => {
       now,
       context
     )
-    await measureReferralPractice(e.request, id, 'guest')
+    await measureReferralPractice(id, 'guest')
     expect(
       (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals.trial_opened
     ).toBe(1)
@@ -317,18 +401,18 @@ describe('会話の紹介紐付けと成果', () => {
       },
       { day: 'fixture', hash: 'fixture' }
     )
-    await measureReferralPractice(e.request, id, 'guest')
-    await measureReferralPractice(e.request, id, 'guest')
+    await measureReferralPractice(id, 'guest')
+    await measureReferralPractice(id, 'guest')
     await claimGuestPractice(session.id, id, uid)
     const saved = await db.query.practices.findFirst({ where: eq(schema.practices.id, id) })
     expect(saved?.referralPartnerId).toBe(p.id)
-    await measureReferralPractice(e.request, id, 'practice')
+    await measureReferralPractice(id, 'practice')
     const report = (await referralReport(7, p.id, new Date(now.getTime() + 1))).report
     expect(report.totals.trial_completed).toBe(1)
     expect(report.totals.practice_completed).toBe(0)
     expect(report.totals.practice_started).toBe(0)
     await pruneReferralData(new Date(now.getTime() + 121 * 86400000))
-    await measureReferralPractice(e.request, id, 'practice')
+    await measureReferralPractice(id, 'practice')
     expect(await db.select().from(schema.referralEvents)).toHaveLength(0)
     expect(await db.select().from(schema.referralDailyCounts)).toHaveLength(4)
   })
@@ -358,7 +442,7 @@ describe('会話の紹介紐付けと成果', () => {
     )
     const row = await db.query.practices.findFirst({ where: eq(schema.practices.id, id) })
     expect(row?.referralPartnerId).toBe(p.id)
-    await measureReferralPractice(e.request, id, 'practice')
+    await measureReferralPractice(id, 'practice')
     expect(
       (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals.practice_started
     ).toBe(0)
@@ -367,27 +451,87 @@ describe('会話の紹介紐付けと成果', () => {
       .set({ chargedAt: now, completedAt: now })
       .where(eq(schema.practices.id, id))
     await updateReferral(p.id, { ...input, status: 'paused' }, p.revision, admin)
-    await measureReferralPractice(e.request, id, 'practice')
-    await measureReferralPractice(e.request, id, 'practice')
+    await measureReferralPractice(id, 'practice')
+    await measureReferralPractice(id, 'practice')
     expect(
       (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals.practice_completed
     ).toBe(1)
     await pruneReferralData(new Date(now.getTime() + 121 * 86400000))
-    await measureReferralPractice(e.request, id, 'practice')
+    await measureReferralPractice(id, 'practice')
     expect(await db.select().from(schema.referralEvents)).toHaveLength(0)
   })
-  it('途中で計測停止にした会話を後から補完しない', async () => {
+  it('紹介機能を停止中に完了した通常練習を、再開後の再送で計上しない', async () => {
     const p = await partner(),
-      { e, context } = await visit(p),
+      { jar } = await visit(p),
       id = randomUUID()
-    await db
-      .insert(schema.practices)
-      .values({ id, uid, sceneId: 'cafe', ...context, chargedAt: now })
-    await measureReferralPractice(event('/').request, id, 'practice')
-    await measureReferralPractice(e.request, id, 'practice')
+    const send = (path: string, body: unknown) =>
+      event(path, { method: 'POST', token: 'visitor', body, measure: true, jar }) as never
+    await practiceApi(send('/api/me/practices', { id, sceneId: 'cafe' }))
+    const path = `/api/me/practices/${id}/messages`
+    const message = (expectedTurn: number) => ({
+      requestId: randomUUID(),
+      text: '今日はお会いできてうれしいです。',
+      expectedTurn
+    })
+    for (const turn of [0, 1]) {
+      const response = await practiceMessageApi(send(path, message(turn)))
+      expect(response.status).toBe(200)
+    }
+    const final = message(2)
+    vi.stubEnv('REFERRALS_ENABLED', 'false')
+    const completed = await practiceMessageApi(send(path, final))
+    expect(completed.status).toBe(200)
+    expect(await completed.json()).toMatchObject({ id, completedAt: now.toISOString() })
+    vi.stubEnv('REFERRALS_ENABLED', 'true')
+    const replay = await practiceMessageApi(send(path, final))
+    expect(replay.status).toBe(200)
+    expect(await replay.json()).toMatchObject({ id, completedAt: now.toISOString() })
     expect(
-      (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals.practice_started
-    ).toBe(0)
+      (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals
+    ).toMatchObject({
+      practice_started: 1,
+      practice_completed: 0
+    })
+  })
+  it.each([
+    { reason: '認証確認に失敗した', token: 'invalid', measure: true },
+    { reason: '計測除外を指定した', token: undefined, measure: false }
+  ])('$reason 体験の完了を、匿名での再送で計上しない', async ({ token, measure }) => {
+    const p = await partner(),
+      { jar } = await visit(p),
+      id = randomUUID()
+    const started = await guestPracticeApi(
+      event('/api/guest/practices', {
+        method: 'POST',
+        body: {
+          id,
+          sceneId: 'adventure',
+          adventure: { version: 1, characterId: 'aoi', episodeId: 'aoi-1', turns: 3 }
+        },
+        measure: true,
+        jar
+      }) as never
+    )
+    expect(started.status).toBe(200)
+    const path = `/api/guest/practices/${id}/messages`
+    const body = {
+      requestId: randomUUID(),
+      text: '今日はお会いできてうれしいです。',
+      expectedTurn: 0
+    }
+    const completed = await guestMessageApi(
+      event(path, { method: 'POST', body, token, measure, jar }) as never
+    )
+    expect(completed.status).toBe(200)
+    expect(await completed.json()).toMatchObject({ id, completedAt: now.toISOString() })
+    const replay = await guestMessageApi(
+      event(path, { method: 'POST', body, measure: true, jar }) as never
+    )
+    expect(replay.status).toBe(200)
+    expect(await replay.json()).toMatchObject({ id, completedAt: now.toISOString() })
+    expect(
+      (await referralReport(7, p.id, new Date(now.getTime() + 1))).report.totals
+    ).toMatchObject({ trial_opened: 1, trial_completed: 0 })
   })
   it('JSTの境界と、開始と完了の異なる期間をそれぞれ集計する', async () => {
     const p = await partner()

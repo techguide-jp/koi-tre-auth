@@ -2,7 +2,11 @@ import { error } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
 import { guestAdventure } from '$lib/guest-practice'
 import { createGuestPractice } from '$lib/server/db/repositories/guest-practices'
-import { currentReferral, measureReferralPractice } from '$lib/server/referral-service'
+import {
+  currentReferral,
+  maintainReferrals,
+  measureReferralPractice
+} from '$lib/server/referral-service'
 import {
   guestRateContext,
   newGuestSession,
@@ -26,15 +30,17 @@ export const POST: RequestHandler = async (event) => {
     throw error(400, '体験できるのは、各人物の第1話の場面です。')
   const current = await readGuestSession(event)
   const fresh = current ? null : newGuestSession()
+  const referral = await currentReferral(event)
   const session = await createGuestPractice(
     current ?? fresh!,
     body.id,
     adventure,
     guestRateContext(event.getClientAddress()),
     undefined,
-    await currentReferral(event)
+    referral
   )
   if (fresh) setGuestCookie(event, fresh.token)
-  await measureReferralPractice(event.request, session.id, 'guest')
+  if (referral) await measureReferralPractice(session.id, 'guest')
+  await maintainReferrals()
   return privateJson(session)
 }

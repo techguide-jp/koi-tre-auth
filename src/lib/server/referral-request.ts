@@ -1,4 +1,5 @@
 import { error, isHttpError, type RequestEvent } from '@sveltejs/kit'
+import type { DecodedIdToken } from 'firebase-admin/auth'
 import { referralStatuses, type ReferralInput } from '$lib/referral'
 import { getBearerToken, requireFirebaseUser } from './request-auth'
 import { isKnowledgeAdmin } from './knowledge-admin-auth'
@@ -61,21 +62,30 @@ export async function referralOperation<T>(run: () => Promise<T>) {
     throw error(503, '紹介情報を取得・保存できませんでした。時間をおいて再度お試しください。')
   }
 }
-// Previewの架空データは検証できるが、本番に運営・検証操作を記録しない。
-export async function referralCollectionAllowed(request: Request) {
-  if (!referralsEnabled() || request.headers.get('x-koi-measurement') !== 'external') return false
-  if (
-    process.env.VERCEL_ENV !== 'production' &&
-    !(
+export function referralDataEnvironment() {
+  return (
+    process.env.VERCEL_ENV === 'production' ||
+    (!process.env.VERCEL_ENV &&
       process.env.NODE_ENV !== 'production' &&
       process.env.FIREBASE_PROJECT_ID?.startsWith('demo-') &&
-      process.env.REFERRALS_TEST_MODE === 'true'
-    )
+      process.env.REFERRALS_TEST_MODE === 'true')
   )
-    return false
-  if (getBearerToken(request)) {
-    const actor = await requireFirebaseUser(request)
-    if (isKnowledgeAdmin(actor.uid, actor)) return false
+}
+
+export async function referralCollectionAllowed(request: Request, verifiedActor?: DecodedIdToken) {
+  if (!referralDataEnvironment() || !referralsEnabled()) return false
+  if (request.headers.get('x-koi-measurement') !== 'external') return false
+  const actor =
+    verifiedActor ?? (getBearerToken(request) ? await requireFirebaseUser(request) : null)
+  return !actor || !isKnowledgeAdmin(actor.uid, actor)
+}
+
+export async function referralPracticeDecision(request: Request, actor?: DecodedIdToken) {
+  if (!referralDataEnvironment()) return 'skip'
+  try {
+    return (await referralCollectionAllowed(request, actor)) ? 'record' : 'close'
+  } catch {
+    // ゲストの認証確認に失敗しても会話は保存し、その時の利用を後日さかのぼって数えない。
+    return 'close'
   }
-  return true
 }
