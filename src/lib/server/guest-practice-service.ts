@@ -77,7 +77,10 @@ export async function claimGuestPractice(
         policyReleaseId: guest.policyReleaseId,
         storyContext: guest.storyContext
       },
-      adminPlay
+      adminPlay,
+      guest.referralPartnerId && guest.referralVisitId
+        ? { referralPartnerId: guest.referralPartnerId, referralVisitId: guest.referralVisitId }
+        : null
     )) !== true
   )
     throw error(409, '会話を引き継げませんでした。同じアカウントでお試しください。')

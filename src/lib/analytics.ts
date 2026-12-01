@@ -1,6 +1,11 @@
 import { getGoogleAnalyticsClientId, logEvent, setUserId } from 'firebase/analytics'
 import { getAnalyticsUserId, readAnalyticsContext } from './analytics-context'
-import { analytics, excludeAnalyticsBrowser, setBrowserAnalyticsEnabled } from './firebaseConfig'
+import {
+  analytics,
+  excludeAnalyticsBrowser,
+  setBrowserAnalyticsEnabled,
+  isAnalyticsBrowserExcluded
+} from './firebaseConfig'
 import { readPromotionQuery } from './promotion'
 
 let requestedUserUid: string | null = null
@@ -14,6 +19,21 @@ let pendingEvents: [string, Record<string, string | number> | undefined][] = []
 
 function isAdminPage(path: string) {
   return path === '/admin' || path.startsWith('/admin/')
+}
+
+export async function canMeasureReferral() {
+  if (!sessionTask) return false
+  await sessionTask
+  const localFixture =
+    import.meta.env.DEV &&
+    import.meta.env.VITE_PROJECT_ID?.startsWith('demo-') &&
+    import.meta.env.VITE_REFERRAL_TEST_MODE === 'true'
+  return (
+    state === 'collecting' &&
+    !adminPage &&
+    !isAnalyticsBrowserExcluded() &&
+    (collectionEnabled || localFixture)
+  )
 }
 
 export function configureAnalyticsSession(uid: string | null, isInternal: () => Promise<boolean>) {

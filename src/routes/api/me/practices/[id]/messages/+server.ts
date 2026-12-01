@@ -6,6 +6,7 @@ import { MAX_MESSAGE_LENGTH, MAX_PRACTICE_TURNS } from '$lib/practice'
 import { requireFirebaseUser } from '$lib/server/request-auth'
 import { submitPracticeMessage } from '$lib/server/practice-service'
 import { isKnowledgeAdmin } from '$lib/server/knowledge-admin-auth'
+import { measureReferralPractice } from '$lib/server/referral-service'
 import {
   privateJson,
   readPracticeBody,
@@ -40,5 +41,6 @@ export const POST: RequestHandler = async ({ request, params }) => {
     // ブラウザーからIDを直接渡されても、既存の管理者判定で運営者の練習を除外する。
     isKnowledgeAdmin(actor.uid, actor) ? null : readAnalyticsContext(body.analyticsContext)
   )
+  await measureReferralPractice(request, params.id, 'practice')
   return privateJson(practiceForActor(result.session, actor), result.pending ? 202 : 200)
 }

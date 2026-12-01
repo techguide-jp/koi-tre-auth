@@ -42,6 +42,7 @@ import {
 } from './credits'
 import { buildStoryContext } from './story-context'
 import { snapshotCharacter } from './character-policy'
+import type { ReferralContext } from './referrals'
 
 // 生成中の枠も確保し、別タブから月上限を超えて開始できないようにする。
 const LEASE_MS = 75_000
@@ -153,7 +154,8 @@ export async function createPractice(
     policyReleaseId: string | null
     storyContext: import('$lib/adventure').StoryContext
   },
-  adminPlay = false
+  adminPlay = false,
+  referral: ReferralContext | null = null
 ) {
   return getDb().transaction(async (tx) => {
     await tx.select().from(users).where(eq(users.firebaseUid, uid)).for('update')
@@ -201,6 +203,7 @@ export async function createPractice(
     await tx.insert(practices).values({
       id,
       uid,
+      ...(referral ?? {}),
       sceneId,
       customScene,
       adventure,

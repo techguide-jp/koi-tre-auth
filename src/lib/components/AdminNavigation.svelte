@@ -1,5 +1,12 @@
 <script lang="ts">
-  export let current: 'home' | 'knowledge' | 'characters' | 'users' | 'billing' | 'usage' = 'home'
+  export let current:
+    | 'home'
+    | 'knowledge'
+    | 'characters'
+    | 'users'
+    | 'billing'
+    | 'usage'
+    | 'referrals' = 'home'
 </script>
 
 <nav aria-label="運営管理のメニュー">
@@ -7,6 +14,7 @@
   <a href="/admin/users" aria-current={current === 'users' ? 'page' : undefined}>利用者情報</a>
   <a href="/admin/billing" aria-current={current === 'billing' ? 'page' : undefined}>課金情報</a>
   <a href="/admin/usage" aria-current={current === 'usage' ? 'page' : undefined}>利用状況</a>
+  <a href="/admin/referrals" aria-current={current === 'referrals' ? 'page' : undefined}>紹介元</a>
   <a href="/admin/knowledge" aria-current={current === 'knowledge' ? 'page' : undefined}
     >評価方針・知識</a
   >

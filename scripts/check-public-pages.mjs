@@ -29,7 +29,7 @@ const titles = new Set()
 for (const url of urls) {
   assert.equal(url.origin, origin)
   assert.equal(url.search, '')
-  assert.doesNotMatch(url.pathname, /^\/(api|login|practice|counter|sverdle)(\/|$)/)
+  assert.doesNotMatch(url.pathname, /^\/(api|admin|r|login|practice|counter|sverdle)(\/|$)/)
   const { response, html } = await read(url.pathname)
   assert.equal(response.status, 200, url.pathname)
   assert.equal((html.match(/<title>/g) ?? []).length, 1, `${url.pathname} titleの重複なし`)
@@ -55,7 +55,8 @@ for (const path of [
   '/counter',
   '/sverdle',
   '/missing-seo-check',
-  '/guides/missing-seo-check'
+  '/guides/missing-seo-check',
+  '/r/missing-seo-check'
 ]) {
   const { response, html } = await read(path)
   assert.match(html, /name="robots" content="noindex,follow"/, path)
@@ -69,6 +70,8 @@ for (const path of [
   '/admin/usage',
   '/admin/knowledge',
   '/admin/characters',
+  '/admin/referrals',
+  '/admin/referrals/00000000-0000-0000-0000-000000000000',
   '/%61dmin'
 ]) {
   const { response, html } = await read(path)

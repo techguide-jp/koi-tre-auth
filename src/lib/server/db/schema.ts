@@ -20,6 +20,9 @@ import { boolean } from 'drizzle-orm/pg-core'
 import type { KnowledgeContent, KnowledgePreview, KnowledgeTrace } from '$lib/knowledge-policy'
 import type { CharacterContent, CharacterPreview, CharacterSnapshot } from '$lib/character-policy'
 import type { GuestPracticeState } from '$lib/guest-practice'
+import { referralPartners, referralVisits } from './referral-schema'
+import type { ReferralMetric } from '$lib/referral'
+export * from './referral-schema'
 import type { TipSelfRating } from '$lib/practice-tips'
 
 export const guestSessions = pgTable('guest_sessions', {
@@ -42,6 +45,15 @@ export const guestPractices = pgTable(
     attempts: integer('attempts').notNull().default(0),
     pendingToken: varchar('pending_token', { length: 36 }),
     claimedUid: varchar('claimed_uid', { length: 255 }),
+    referralPartnerId: varchar('referral_partner_id', { length: 36 }).references(
+      () => referralPartners.id
+    ),
+    referralVisitId: varchar('referral_visit_id', { length: 64 }).references(
+      () => referralVisits.id,
+      { onDelete: 'set null' }
+    ),
+    referralRecorded: jsonb('referral_recorded').$type<ReferralMetric[]>().notNull().default([]),
+    referralClosed: boolean('referral_closed').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow()
   },
   (table) => [
@@ -142,6 +154,15 @@ export const practices = pgTable(
       .notNull()
       .references(() => users.firebaseUid, { onDelete: 'restrict', onUpdate: 'cascade' }),
     sceneId: varchar('scene_id', { length: 32 }).$type<SceneId>().notNull(),
+    referralPartnerId: varchar('referral_partner_id', { length: 36 }).references(
+      () => referralPartners.id
+    ),
+    referralVisitId: varchar('referral_visit_id', { length: 64 }).references(
+      () => referralVisits.id,
+      { onDelete: 'set null' }
+    ),
+    referralRecorded: jsonb('referral_recorded').$type<ReferralMetric[]>().notNull().default([]),
+    referralClosed: boolean('referral_closed').notNull().default(false),
     customScene: jsonb('custom_scene').$type<CustomSceneInput>(),
     adventure: jsonb('adventure').$type<Adventure>(),
     reward: jsonb('reward').$type<AdventureReward>(),

@@ -21,6 +21,7 @@ import { snapshotCharacter } from './character-policy'
 import type { CreditDb } from './credits'
 import { consumeRateLimit, pruneRateLimits } from './rate-limits'
 import { requireRatingRevision } from './practice-tips'
+import type { ReferralContext } from './referrals'
 
 type GuestRow = typeof guestPractices.$inferSelect
 type RateContext = { day: string; hash: string }
@@ -203,7 +204,8 @@ export async function createGuestPractice(
   id: string,
   adventure: Adventure,
   rate: RateContext,
-  now = new Date()
+  now = new Date(),
+  referral: ReferralContext | null = null
 ) {
   if (!guestAdventure(adventure)) throw error(403, '体験できる場面ではありません。')
   const db = getDb()
@@ -242,6 +244,7 @@ export async function createGuestPractice(
       .values({
         id,
         sessionId: session.id,
+        ...(referral ?? {}),
         characterId: adventure.characterId,
         characterContext: await snapshotCharacter(tx, adventure.characterId),
         policyReleaseId:
@@ -413,6 +416,10 @@ export async function saveClaimedTrial(uid: string, guest: GuestRow) {
     await tx.insert(practices).values({
       id: guest.id,
       uid,
+      referralPartnerId: guest.referralPartnerId,
+      referralVisitId: guest.referralVisitId,
+      referralRecorded: guest.referralRecorded,
+      referralClosed: guest.referralClosed,
       sceneId: 'adventure',
       adventure,
       characterContext: guest.characterContext,
