@@ -26,8 +26,8 @@ export async function canMeasureReferral() {
   await sessionTask
   const localFixture =
     import.meta.env.DEV &&
-    import.meta.env.VITE_PROJECT_ID?.startsWith('demo-') &&
-    import.meta.env.VITE_REFERRAL_TEST_MODE === 'true'
+    import.meta.env.VITE_REFERRAL_TEST_MODE === 'true' &&
+    import.meta.env.VITE_PROJECT_ID?.startsWith('demo-') === true
   return (
     state === 'collecting' &&
     !adminPage &&

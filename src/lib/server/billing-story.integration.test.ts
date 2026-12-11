@@ -938,6 +938,8 @@ describe('枠の消費とパート別再練習', () => {
     expect((await getPracticeOverview(uid, new Date('2026-11-08T12:02:03Z'))).remaining).toBe(8)
   })
   it('本音編の再練習はその話の開始時点へ戻り、進行・結末・将来の記憶を変えない', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
     await routePurchase()
     const original = await seedStory()
     const selectedBefore = (await getAdventureProgress(uid)).endings?.find(
@@ -992,6 +994,8 @@ describe('枠の消費とパート別再練習', () => {
     ).toBe('locked')
   })
   it('日常交流はPlusと本編の結末を要求し、選択した別エンドを次の交流へ引き継ぐ', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
     await routePurchase()
     const originals = await seedStory()
     expect(
