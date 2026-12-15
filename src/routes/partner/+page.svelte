@@ -104,7 +104,9 @@
           <CopyButton text={portal.url} label="紹介URLをコピー" />
         </div>
         <p class="small muted">
-          次回はこのマイページを開き、登録メールアドレスでログインできます。
+          次回はこのマイページから、{portal.loginMethod === 'google'
+            ? '登録したGoogleアカウント'
+            : '登録したメールアドレス'}でログインしてください。
         </p>
       </section>
       <section aria-busy={pending === 'load'}>

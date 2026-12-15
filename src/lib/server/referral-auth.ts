@@ -1,14 +1,18 @@
 import { createHmac, randomInt, randomUUID } from 'node:crypto'
 import { error } from '@sveltejs/kit'
 import { getDb } from './db/client'
+import { getFirebaseAdminAuth } from './firebase-admin'
+import { getBearerToken } from './request-auth'
 import { consumeRateLimit, pruneRateLimits } from './db/repositories/rate-limits'
 import {
   saveChallenge,
-  verifyChallenge,
+  startPartnerSession,
   type PartnerIdentity
 } from './db/repositories/referral-accounts'
 import { referralName, validReferralId } from './referral-request'
 
+const unavailableInvite = () =>
+  error(410, 'この登録用URLは使用済みか有効期限切れです。登録済みの方はログインしてください。')
 const digest = (...parts: string[]) =>
   createHmac('sha256', process.env.REFERRAL_AUTH_SECRET!.trim())
     .update(JSON.stringify(parts))
@@ -56,11 +60,7 @@ export async function sendPartnerCode(data: PartnerIdentity, address: string) {
     code = String(randomInt(1000000)).padStart(6, '0')
   const saved = await saveChallenge(data, challengeId, fingerprint(data, challengeId, code))
   if (!saved) {
-    if (data.invite)
-      throw error(
-        410,
-        'この登録用URLは使用済みか有効期限切れです。登録済みの方はログインしてください。'
-      )
+    if (data.invite) throw unavailableInvite()
     // 再訪では、未登録でも同じ形の応答を返す。
     return { challengeId }
   }
@@ -96,11 +96,53 @@ export async function confirmPartnerCode(body: Record<string, unknown>) {
   const { challengeId, code } = body
   if (!validReferralId(challengeId) || typeof code !== 'string' || !/^\d{6}$/.test(code))
     throw error(400, '6桁の確認コードを入力してください。')
-  const token = await verifyChallenge(data, challengeId, fingerprint(data, challengeId, code))
+  const token = await startPartnerSession(data, {
+    method: 'email',
+    challengeId,
+    codeHash: fingerprint(data, challengeId, code)
+  })
   if (!token)
     throw error(
       400,
       '確認コードが正しくないか、期限切れです。最新のコードを確認するか再送してください。'
     )
+  return token
+}
+
+export async function confirmPartnerGoogle(request: Request, body: Record<string, unknown>) {
+  const bearer = getBearerToken(request)
+  const invalid = () => error(401, 'Googleでの本人確認ができませんでした。もう一度お試しください。')
+  if (!bearer) throw invalid()
+  const actor = await getFirebaseAdminAuth()
+    .verifyIdToken(bearer, true)
+    .catch(() => {
+      throw invalid()
+    })
+  const age = Math.floor(Date.now() / 1000) - actor.auth_time
+  if (
+    actor.firebase?.sign_in_provider !== 'google.com' ||
+    !actor.uid ||
+    !actor.email ||
+    actor.email_verified !== true ||
+    !Number.isInteger(actor.auth_time) ||
+    age < -60 ||
+    age > 300
+  )
+    throw invalid()
+
+  // 登録用URLと公開名以外は検証済みのトークンから取得する。
+  const data = partnerIdentity({
+    email: actor.email,
+    invite: body.invite,
+    publicName: body.publicName
+  })
+  const token = await startPartnerSession(data, { method: 'google', uid: actor.uid })
+  if (!token) {
+    if (data.invite) throw unavailableInvite()
+    throw error(
+      403,
+      'このGoogleアカウントではログインできません。登録時のアカウントかメールアドレスをお使いください。'
+    )
+  }
   return token
 }

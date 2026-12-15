@@ -47,7 +47,7 @@
 <section class="ops-panel">
   <h2>{id ? '紹介元本人の登録' : '紹介元を仮発行する'}</h2>
   <p class="ops-muted">
-    登録用URLは紹介元ご本人だけにお渡しください。ご本人が表示名とメールアドレスを登録すると、紹介ページが公開されます。
+    登録用URLは紹介元ご本人だけにお渡しください。ご本人が表示名を入力し、Googleまたはメールで登録すると、紹介ページが公開されます。
   </p>
   {#if !invitation || id}
     {#if id && issued}<p class="caution">

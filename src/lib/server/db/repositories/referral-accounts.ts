@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { error } from '@sveltejs/kit'
-import { and, desc, eq, gt, isNotNull, isNull, ne, exists } from 'drizzle-orm'
+import { and, desc, eq, gt, isNotNull, isNull, ne, exists, or } from 'drizzle-orm'
 import { referralUrl, type ReferralPortal } from '$lib/referral'
 import { getDb } from '../client'
 import {
@@ -61,14 +61,24 @@ export async function issueInvitation(target: { name: string } | { id: string },
 }
 
 export type PartnerIdentity = { email: string; invite: string; publicName: string }
-function accountMatch(identity: PartnerIdentity, now: Date) {
+type PartnerProof =
+  | { method: 'email'; challengeId: string; codeHash: string }
+  | { method: 'google'; uid: string }
+
+function accountMatch(identity: PartnerIdentity, now: Date, googleUid?: string) {
   return identity.invite
     ? and(
         eq(accounts.inviteHash, hash(identity.invite)),
         gt(accounts.inviteExpiresAt, now),
         isNull(accounts.verifiedAt)
       )
-    : and(eq(accounts.email, identity.email), isNotNull(accounts.verifiedAt))
+    : and(
+        isNotNull(accounts.verifiedAt),
+        // メールの一致だけでほかの登録をGoogleに紐付けない。
+        googleUid
+          ? eq(accounts.googleFirebaseUid, googleUid)
+          : and(isNull(accounts.googleFirebaseUid), eq(accounts.email, identity.email))
+      )
 }
 export async function saveChallenge(
   identity: PartnerIdentity,
@@ -104,20 +114,22 @@ export async function saveChallenge(
   return !!row
 }
 
-export async function verifyChallenge(
-  identity: PartnerIdentity,
-  challengeId: string,
-  codeHash: string
-) {
+export async function startPartnerSession(identity: PartnerIdentity, proof: PartnerProof) {
+  const googleUid = proof.method === 'google' ? proof.uid : undefined
+  const match = () =>
+    and(
+      accountMatch(identity, new Date(), googleUid),
+      proof.method === 'email' ? eq(accounts.challengeId, proof.challengeId) : undefined
+    )
   return getDb().transaction(async (tx) => {
-    // 停止・再発行と同じ順でロックする。認証失敗回数もコミットする。
+    // 停止・再発行と同じ順でロックし、待機中に使われた招待やコードを再検証する。
     const [partner] = await tx
       .select({ id: partners.id, revision: partners.revision })
       .from(partners)
       .innerJoin(accounts, eq(accounts.partnerId, partners.id))
       .where(
         and(
-          eq(accounts.challengeId, challengeId),
+          match(),
           identity.invite ? ne(partners.status, 'paused') : eq(partners.status, 'active')
         )
       )
@@ -126,36 +138,40 @@ export async function verifyChallenge(
     const [account] = await tx
       .select()
       .from(accounts)
-      .where(
-        and(
-          eq(accounts.partnerId, partner.id),
-          eq(accounts.challengeId, challengeId),
-          accountMatch(identity, new Date())
-        )
-      )
+      .where(and(eq(accounts.partnerId, partner.id), match()))
       .for('update')
-    if (
-      !account?.codeHash ||
-      !account.codeExpiresAt ||
-      account.codeExpiresAt.getTime() <= Date.now() ||
-      account.attempts >= 5
-    )
-      return null
-    if (!timingSafeEqual(Buffer.from(account.codeHash, 'hex'), Buffer.from(codeHash, 'hex'))) {
-      await tx
-        .update(accounts)
-        .set({ attempts: account.attempts + 1 })
-        .where(eq(accounts.partnerId, partner.id))
-      return null
+    if (!account) return null
+    if (proof.method === 'email') {
+      if (
+        !account.codeHash ||
+        !account.codeExpiresAt ||
+        account.codeExpiresAt.getTime() <= Date.now() ||
+        account.attempts >= 5
+      )
+        return null
+      if (
+        !timingSafeEqual(Buffer.from(account.codeHash, 'hex'), Buffer.from(proof.codeHash, 'hex'))
+      ) {
+        // 失敗回数の更新もコミットしてから認証エラーを返す。
+        await tx
+          .update(accounts)
+          .set({ attempts: account.attempts + 1 })
+          .where(eq(accounts.partnerId, partner.id))
+        return null
+      }
     }
     const now = new Date()
     if (identity.invite) {
       const [existing] = await tx
         .select({ id: accounts.partnerId })
         .from(accounts)
-        .where(eq(accounts.email, identity.email))
-      if (existing)
-        throw error(409, 'このメールアドレスは登録済みです。登録済みの方はログインしてください。')
+        .where(
+          or(
+            eq(accounts.email, identity.email),
+            googleUid ? eq(accounts.googleFirebaseUid, googleUid) : undefined
+          )
+        )
+      if (existing) throw error(409, 'すでに登録されています。登録時の方法でログインしてください。')
       const revision = partner.revision + 1
       await tx
         .update(partners)
@@ -182,7 +198,7 @@ export async function verifyChallenge(
         ...clearCode,
         inviteHash: null,
         inviteExpiresAt: null,
-        email: identity.email,
+        ...(identity.invite ? { email: identity.email, googleFirebaseUid: googleUid ?? null } : {}),
         verifiedAt: account.verifiedAt ?? now,
         sessionHash: hash(token),
         sessionExpiresAt: new Date(now.getTime() + partnerSessionSeconds * 1000)
@@ -201,7 +217,12 @@ export async function readPartnerPortal(token: string, page: number): Promise<Re
   const now = new Date(),
     size = 30
   const [partner] = await getDb()
-    .select({ id: partners.id, code: partners.code, publicName: partners.publicName })
+    .select({
+      id: partners.id,
+      code: partners.code,
+      publicName: partners.publicName,
+      google: isNotNull(accounts.googleFirebaseUid)
+    })
     .from(accounts)
     .innerJoin(partners, eq(partners.id, accounts.partnerId))
     .where(
@@ -228,6 +249,7 @@ export async function readPartnerPortal(token: string, page: number): Promise<Re
     .offset((page - 1) * size)
   return {
     publicName: partner.publicName,
+    loginMethod: partner.google ? 'google' : 'email',
     url: referralUrl(partner.code),
     recipients: rows.slice(0, size).map((row) => ({
       nickname: row.nickname,
