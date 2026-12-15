@@ -73,3 +73,20 @@ export const referralDailyCounts = pgTable(
   },
   (t) => [primaryKey({ columns: [t.partnerId, t.day, t.metric] })]
 )
+
+// 公開コードや集計を読む経路に認証情報を載せない。
+export const referralAccounts = pgTable('referral_accounts', {
+  partnerId: varchar('partner_id', { length: 36 })
+    .primaryKey()
+    .references(() => referralPartners.id),
+  inviteHash: varchar('invite_hash', { length: 64 }).unique(),
+  inviteExpiresAt: at('invite_expires_at'),
+  email: varchar('email', { length: 254 }).unique(),
+  verifiedAt: at('verified_at'),
+  challengeId: varchar('challenge_id', { length: 36 }).unique(),
+  codeHash: varchar('code_hash', { length: 64 }),
+  codeExpiresAt: at('code_expires_at'),
+  attempts: integer('attempts').notNull().default(0),
+  sessionHash: varchar('session_hash', { length: 64 }).unique(),
+  sessionExpiresAt: at('session_expires_at')
+})

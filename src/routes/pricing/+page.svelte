@@ -147,7 +147,10 @@
       <li>過去の会話・選んだ結末を引き継ぐ</li>
       <li>成長の振り返りと自分向けの練習</li>
     </ul>
-    {#if subscribed}<a class="button secondary" href="/account">契約を確認する</a>{:else}<button
+    {#if progress?.billing?.referralPlusExpiresAt}<a class="button secondary" href="/account"
+        >紹介特典の期限を確認する</a
+      >{:else if subscribed}<a class="button secondary" href="/account">契約を確認する</a
+      >{:else}<button
         class="button secondary"
         disabled={!data.billingReady || !$authReady || !!pendingKey || (!!$user && !progress)}
         aria-busy={pendingKey === 'plus'}

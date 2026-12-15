@@ -169,11 +169,16 @@
         <h2>
           {billing.adminPlay
             ? '管理者のプレイ権'
-            : billing.subscription?.active
-              ? 'Koi-Tre Plus'
-              : '無料プラン'}
+            : billing.referralPlusExpiresAt
+              ? 'Koi-Tre Plus（紹介特典）'
+              : billing.subscription?.active
+                ? 'Koi-Tre Plus'
+                : '無料プラン'}
         </h2>
-        {#if billing.subscription}<p>
+        {#if billing.referralPlusExpiresAt}<p>
+            紹介特典の終了後は無料プランに戻ります。自動更新や請求はありません。
+          </p>
+        {:else if billing.subscription}<p>
             状態：{billing.subscription.active
               ? billing.subscription.cancelAtPeriodEnd
                 ? '次回更新を停止済み'

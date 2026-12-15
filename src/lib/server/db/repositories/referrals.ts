@@ -9,9 +9,10 @@ import {
   type ReferralReport
 } from '$lib/referral'
 import { adminPeriod } from '$lib/server/admin-operations-request'
-import { getDb } from '../client'
+import { getDb, type Database } from '../client'
 import {
   referralPartners,
+  referralAccounts,
   referralPartnerAudits,
   referralVisits,
   referralEvents,
@@ -33,32 +34,37 @@ const partnerView = (row: typeof referralPartners.$inferSelect): ReferralPartner
   updatedAt: row.updatedAt.toISOString()
 })
 export async function createReferral(input: ReferralInput, actor: string) {
-  return getDb().transaction(async (tx) => {
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const [row] = await tx
-        .insert(referralPartners)
-        .values({
-          ...input,
-          status: 'draft',
-          id: randomUUID(),
-          code: randomBytes(12).toString('hex'),
-          createdBy: actor,
-          updatedBy: actor
-        })
-        .onConflictDoNothing()
-        .returning()
-      if (!row) continue
-      await tx.insert(referralPartnerAudits).values({
+  return getDb().transaction((tx) => insertReferral(tx, input, actor))
+}
+export async function insertReferral(
+  tx: Pick<Database, 'insert'>,
+  input: ReferralInput,
+  actor: string
+) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const [row] = await tx
+      .insert(referralPartners)
+      .values({
+        ...input,
+        status: 'draft',
         id: randomUUID(),
-        partnerId: row.id,
-        action: 'created',
-        actor,
-        revision: row.revision
+        code: randomBytes(12).toString('hex'),
+        createdBy: actor,
+        updatedBy: actor
       })
-      return partnerView(row)
-    }
-    throw error(503, '紹介コードを発行できませんでした。もう一度お試しください。')
-  })
+      .onConflictDoNothing()
+      .returning()
+    if (!row) continue
+    await tx.insert(referralPartnerAudits).values({
+      id: randomUUID(),
+      partnerId: row.id,
+      action: 'created',
+      actor,
+      revision: row.revision
+    })
+    return partnerView(row)
+  }
+  throw error(503, '紹介コードを発行できませんでした。もう一度お試しください。')
 }
 export async function updateReferral(
   id: string,
@@ -80,6 +86,21 @@ export async function updateReferral(
       actor,
       revision: row.revision
     })
+    if (row.status === 'paused') {
+      // 再公開しても停止前の招待・未使用コード・ログインを復活させない。
+      await tx
+        .update(referralAccounts)
+        .set({
+          inviteHash: null,
+          inviteExpiresAt: null,
+          challengeId: null,
+          codeHash: null,
+          codeExpiresAt: null,
+          sessionHash: null,
+          sessionExpiresAt: null
+        })
+        .where(eq(referralAccounts.partnerId, id))
+    }
     return partnerView(row)
   })
 }

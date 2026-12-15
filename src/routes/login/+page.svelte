@@ -15,6 +15,7 @@
   import { startPractice } from '$lib/practice-client'
   import { normalizeAdventure } from '$lib/adventure'
   import { initializeSessionAnalytics, syncCurrentUserToApi, user } from '$lib/stores'
+  import { validReferralCode } from '$lib/referral'
   import { trackLogin, trackSignup } from '$lib/analytics'
   let message = ''
   let pending = false
@@ -40,6 +41,7 @@
       ? resolveScene('custom', customScene)
       : findScene($routeState.url.searchParams.get('scene'))
   $: practiceId = $routeState.url.searchParams.get('practice')
+  $: referralCode = $routeState.url.searchParams.get('referral')
   $: adminLogin = $routeState.url.searchParams.get('returnTo') === 'admin'
   $: trialClaim =
     !!practiceId &&
@@ -63,7 +65,8 @@
         if (getAdditionalUserInfo(result)?.isNewUser) trackSignup(provider.providerId)
       }
       await syncCurrentUserToApi(firebaseUser)
-      if (adminLogin) await goto('/admin')
+      if (validReferralCode(referralCode)) await goto('/r/' + referralCode + '#benefit')
+      else if (adminLogin) await goto('/admin')
       else if (practiceId && /^[0-9a-f-]{36}$/i.test(practiceId))
         await goto(
           `/practice/${practiceId}${$routeState.url.searchParams.get('guest') === '1' ? '?guest=1' : ''}`
@@ -109,7 +112,10 @@
 
 <svelte:head><title>Googleで始める | Koi-Tre</title></svelte:head>
 <section class="login-card card">
-  {#if adminLogin}
+  {#if validReferralCode(referralCode)}
+    <h1>紹介特典の受け取り</h1>
+    <p>Googleでログイン後、紹介ページに戻ります。共有内容を確認してから、特典を受け取れます。</p>
+  {:else if adminLogin}
     <h1>管理者アカウントでログイン</h1>
   {:else}
     <p class="eyebrow">会話の続きを、ここから</p>
@@ -142,7 +148,7 @@
     aria-busy={pending}
     >{pending
       ? '準備しています…'
-      : adminLogin
+      : adminLogin || validReferralCode(referralCode)
         ? $user
           ? 'このアカウントで進む'
           : 'Googleでログイン'
@@ -158,7 +164,9 @@
   {:else if !adminLogin && isCustom && !scene}<p class="notice">
       カスタム場面の設定を読み込めませんでした。場面選択に戻って設定してください。
     </p>{/if}
-  {#if adminLogin}
+  {#if validReferralCode(referralCode)}
+    <a class="text-link" href={'/r/' + referralCode}>紹介ページに戻る</a>
+  {:else if adminLogin}
     <a href="/" class="text-link">トップに戻る</a>
   {:else}
     <p class="small muted">練習で名前・性別・年齢を入力する必要はありません。</p>

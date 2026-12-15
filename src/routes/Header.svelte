@@ -5,6 +5,7 @@
   import AnnouncementBell from '$lib/components/AnnouncementBell.svelte'
   export let canAdmin = false
   export let invitation = false
+  export let partner = false
   let pending = false
   let message = ''
   async function logout() {
@@ -36,7 +37,9 @@
       ></path><circle cx="25" cy="22" r="1.2" fill="currentColor"></circle></svg
     ><span class="brand-name">Koi-Tre<span class="brand-kana">コイトレ</span></span></a
   >
-  {#if invitation}
+  {#if partner}
+    <nav aria-label="紹介元メニュー"><a href="/contact">お問い合わせ</a></nav>
+  {:else if invitation}
     <nav aria-label="紹介ページ">
       <a href="#steps">体験の流れ</a>
       <a href="#faq">よくある質問</a>

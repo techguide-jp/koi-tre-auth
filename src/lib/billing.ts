@@ -2,6 +2,7 @@ import { characters, type CharacterId } from './adventure-catalog'
 
 export const ROUTE_PRICE = 1480
 export const PLUS_PRICE = 980
+export const referralGrantPrefix = 'referral-plus:'
 export const FREE_CREDITS = 10
 export const ROUTE_CREDITS = 24
 export const PLUS_CREDITS = 60
@@ -22,6 +23,7 @@ export interface CreditGrantView {
 }
 export interface BillingOverview {
   adminPlay?: boolean
+  referralPlusExpiresAt?: string
   enabled: boolean
   portalEnabled: boolean
   testMode: boolean
@@ -40,7 +42,9 @@ export interface BillingOverview {
 }
 // 管理者のプレイ権は、実際の購入・契約とは別に扱う。
 export const hasPaidPracticeAccess = (billing?: BillingOverview | null) =>
-  billing?.adminPlay === true || billing?.subscription?.active === true
+  billing?.adminPlay === true ||
+  billing?.subscription?.active === true ||
+  !!billing?.referralPlusExpiresAt
 export type BillingProduct =
   | { kind: 'route'; characterId: CharacterId }
   | { kind: 'plus' }

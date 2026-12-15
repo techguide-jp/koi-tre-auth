@@ -1,6 +1,11 @@
 <script lang="ts">
   import { characters } from '$lib/adventure-catalog'
-  import type { BillingOverview } from '$lib/billing'
+  import {
+    hasPaidPracticeAccess,
+    PLUS_CREDITS,
+    FREE_CREDITS,
+    type BillingOverview
+  } from '$lib/billing'
   export let billing: BillingOverview
   $: common = billing.credits
     .filter((g) => g.kind === 'free' || g.kind === 'plus')
@@ -18,20 +23,32 @@
       全キャラクター・有料モードを購入なしで利用できます。合格点・好感度・前話クリアなどの進行条件は通常どおりです。
     </p>
     <p class="small muted">購入済みの枠と契約はそのまま保持します。</p>{:else}
-    <p class="label">{billing.subscription?.active ? 'Plus' : '無料'}の共通枠</p>
+    <p class="label">
+      {billing.referralPlusExpiresAt
+        ? 'Plus（紹介特典）'
+        : hasPaidPracticeAccess(billing)
+          ? 'Plus'
+          : '無料'}の共通枠
+    </p>
     <p class="remaining">
       あと <strong>{common}</strong> 枠
-      <span>／ {billing.subscription?.active ? '60' : '10'}枠</span>
+      <span>／ {hasPaidPracticeAccess(billing) ? PLUS_CREDITS : FREE_CREDITS}枠</span>
     </p>
     <p class="small muted">
       3往復＝1枠 · 6往復＝2枠{billing.reserved ? ` · ${billing.reserved}枠を処理中` : ''}
     </p>
     <p class="small muted">
-      {billing.subscription?.active && billing.subscription.cancelAtPeriodEnd
-        ? 'Plusの利用期限'
-        : '次の更新'}：{new Date(billing.resetsAt).toLocaleDateString('ja-JP', {
-        timeZone: 'Asia/Tokyo'
-      })}
+      {#if billing.referralPlusExpiresAt}
+        紹介特典は{new Date(billing.referralPlusExpiresAt).toLocaleString('ja-JP', {
+          timeZone: 'Asia/Tokyo'
+        })}（日本時間）まで
+      {:else}
+        {billing.subscription?.active && billing.subscription.cancelAtPeriodEnd
+          ? 'Plusの利用期限'
+          : '次の更新'}：{new Date(billing.resetsAt).toLocaleDateString('ja-JP', {
+          timeZone: 'Asia/Tokyo'
+        })}
+      {/if}
     </p>
     <p class="small">
       追加購入の共通枠 <strong>{topup}枠</strong> · 期限なし <a href="/pricing#topup">追加する →</a>

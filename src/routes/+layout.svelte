@@ -17,6 +17,7 @@
   })
   const routeState = toStore(() => ({
     route: page.route,
+    partner: page.route.id === '/partner' || page.route.id === '/partner/register',
     invitation: page.route.id === '/r/[code]' && page.status === 200
   }))
   $: adminRoute = $routeState.route.id === '/admin' || $routeState.route.id?.startsWith('/admin/')
@@ -32,7 +33,7 @@
   {#if adminMode}
     <AdminHeader />
   {:else}
-    <Header canAdmin={canAdmin} invitation={$routeState.invitation} />
+    <Header canAdmin={canAdmin} invitation={$routeState.invitation} partner={$routeState.partner} />
   {/if}
 
   <main>

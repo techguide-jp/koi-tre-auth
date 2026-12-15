@@ -548,6 +548,23 @@ describe('Stripeの購入・契約・通知', () => {
       expect((await getBillingOverview(uid)).ownedCharacters).toEqual([])
     }
   )
+  it('紹介特典中はStripeの新規Plus購入を開始しない', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+    await db.insert(schema.creditGrants).values({
+      id: 'referral-plus:' + randomUUID(),
+      uid,
+      kind: 'plus',
+      units: 60,
+      startsAt: now,
+      expiresAt: new Date(now.getTime() + 86400000)
+    })
+    await expect(beginCheckout(uid, randomUUID(), { kind: 'plus' })).rejects.toMatchObject({
+      status: 409
+    })
+    expect(checkoutRequests.size).toBe(0)
+    expect(await db.select().from(schema.billingCheckouts)).toHaveLength(0)
+  })
   it('本編クリア前・人物パック未購入でもPlusに加入できる', async () => {
     expect(await beginCheckout(uid, randomUUID(), { kind: 'plus' })).toHaveProperty('url')
     expect((await getBillingOverview(uid)).ownedCharacters).toEqual([])

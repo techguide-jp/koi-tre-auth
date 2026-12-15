@@ -1,3 +1,4 @@
+import { hasPaidPracticeAccess } from '$lib/billing'
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm'
 import { assessmentPoints, assessmentTotal, analysisAspects } from '$lib/practice'
 import { episodeById } from '$lib/adventure'
@@ -85,7 +86,7 @@ export async function getPracticeHistory(uid: string, adminPlay = false) {
     }
   }
   const course =
-    (adminPlay || billing.subscription?.active) && latest && weakest
+    (adminPlay || hasPaidPracticeAccess(billing)) && latest && weakest
       ? {
           ...prompts[weakest.id],
           characterId: latest.characterId,

@@ -408,3 +408,23 @@ export const practiceTurns = pgTable(
     unique('practice_turns_position_key').on(table.practiceId, table.position)
   ]
 )
+
+export const referralClaims = pgTable(
+  'referral_claims',
+  {
+    uid: varchar('uid', { length: 255 })
+      .primaryKey()
+      .references(() => users.firebaseUid),
+    partnerId: varchar('partner_id', { length: 36 })
+      .notNull()
+      .references(() => referralPartners.id),
+    grantId: varchar('grant_id', { length: 255 })
+      .notNull()
+      .unique()
+      .references(() => creditGrants.id),
+    nickname: varchar('nickname', { length: 30 }).notNull(),
+    consentedTo: varchar('consented_to', { length: 100 }).notNull(),
+    consentedAt: timestamp('consented_at', { withTimezone: true, mode: 'date' }).notNull()
+  },
+  (t) => [index('referral_claims_partner_date_idx').on(t.partnerId, t.consentedAt)]
+)

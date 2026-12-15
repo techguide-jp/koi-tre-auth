@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { and, desc, eq, gt, gte, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm'
 import {
   allocateCredits,
+  hasPaidPracticeAccess,
+  referralGrantPrefix,
   FREE_CREDITS,
   PLUS_CREDITS,
   type BillingOverview,
@@ -100,9 +102,12 @@ export async function readCreditState(
       )
   ])
   const ownedCharacters = [...new Set(purchases.map((p) => p.characterId))]
-  const plusGrant = grants
+  const plusGrants = grants
     .filter((g) => g.kind === 'plus')
-    .sort((a, b) => b.startsAt.getTime() - a.startsAt.getTime())[0]
+    .sort((a, b) => b.startsAt.getTime() - a.startsAt.getTime())
+  const plusGrant = plusGrants[0]
+  const referralPlus = plusGrants.find((g) => g.id.startsWith(referralGrantPrefix))
+  const paidPlus = plusGrants.find((g) => !g.id.startsWith(referralGrantPrefix))
   const plusActive = !!plusGrant
   const active = grants.filter(
     (g) =>
@@ -139,12 +144,15 @@ export async function readCreditState(
     portalEnabled: stripePortalReady(),
     testMode: stripeTestMode(),
     ownedCharacters,
+    ...(referralPlus?.expiresAt
+      ? { referralPlusExpiresAt: referralPlus.expiresAt.toISOString() }
+      : {}),
     subscription: current
       ? {
-          active: plusActive,
+          active: !!paidPlus,
           status: current.status,
-          periodStart: (plusGrant?.startsAt ?? current.periodStart).toISOString(),
-          periodEnd: (plusGrant?.expiresAt ?? current.periodEnd).toISOString(),
+          periodStart: (paidPlus?.startsAt ?? current.periodStart).toISOString(),
+          periodEnd: (paidPlus?.expiresAt ?? current.periodEnd).toISOString(),
           cancelAtPeriodEnd: current.cancelAtPeriodEnd
         }
       : null,
@@ -245,7 +253,7 @@ export async function releaseCredits(db: CreditDb, practiceId: string) {
     .where(and(eq(creditSpends.practiceId, practiceId), eq(creditSpends.state, 'reserved')))
 }
 export const commonCreditLimit = (overview: BillingOverview) =>
-  (overview.subscription?.active ? PLUS_CREDITS : FREE_CREDITS) +
+  (hasPaidPracticeAccess(overview) ? PLUS_CREDITS : FREE_CREDITS) +
   overview.credits.filter((g) => g.kind === 'topup').reduce((sum, g) => sum + g.units, 0)
 export const getBillingOverview = (uid: string, now = new Date()) =>
   readCreditState(getDb(), uid, now)

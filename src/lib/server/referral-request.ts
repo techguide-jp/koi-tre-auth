@@ -5,6 +5,22 @@ import { getBearerToken, requireFirebaseUser } from './request-auth'
 import { isKnowledgeAdmin } from './knowledge-admin-auth'
 
 export const referralsEnabled = () => process.env.REFERRALS_ENABLED === 'true'
+export const referralPortalEnabled = () =>
+  referralsEnabled() && (process.env.REFERRAL_AUTH_SECRET?.trim().length ?? 0) >= 32
+export function requireReferralPortal() {
+  if (!referralPortalEnabled()) throw error(503, '紹介元の登録と特典の受付を停止しています。')
+}
+export function referralName(value: unknown, max = 100) {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.trim().length > max ||
+    /[<>]/.test(value) ||
+    Array.from(value).some((c) => c.charCodeAt(0) < 32)
+  )
+    throw error(400, '名前の長さと入力内容を確認してください。')
+  return value.trim()
+}
 export const referralCookie = 'koi_referral'
 export const validReferralId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9-]{36}$/.test(v)

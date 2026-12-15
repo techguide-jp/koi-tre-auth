@@ -160,6 +160,19 @@ describe('ブラウザ計測', () => {
       expect.objectContaining({ page_referrer: '' })
     )
   })
+  it('紹介元の登録URLとマイページの閲覧を計測せず参照元にも残さない', async () => {
+    const invite = new URL('https://app.koi-tre.com/partner/register#private')
+    trackPageView(invite, '')
+    trackPageView(new URL('https://app.koi-tre.com/partner'), invite.href)
+    expect(await canMeasureReferral()).toBe(false)
+    expect(sdk.logEvent).not.toHaveBeenCalled()
+    trackPageView(new URL('https://app.koi-tre.com/try'), invite.href)
+    expect(sdk.logEvent).toHaveBeenCalledWith(
+      sdk.analytics,
+      'page_view',
+      expect.objectContaining({ page_referrer: '' })
+    )
+  })
   it('紹介用の固定UTMだけを残し、混在する個人情報やフラグメントは送らない', () => {
     const url = new URL(promotionUrl('instagram', 'silence'))
     url.searchParams.set('email', 'private@example.test')

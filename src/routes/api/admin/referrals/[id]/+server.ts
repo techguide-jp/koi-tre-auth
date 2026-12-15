@@ -3,11 +3,13 @@ import type { RequestHandler } from './$types'
 import { requireKnowledgeAdmin } from '$lib/server/knowledge-admin-auth'
 import { privateJson } from '$lib/server/practice-request'
 import { getReferral, referralReport, updateReferral } from '$lib/server/db/repositories/referrals'
+import { registrationState } from '$lib/server/db/repositories/referral-accounts'
 import { referralPartnerAudits } from '$lib/server/db/schema'
 import { getDb } from '$lib/server/db/client'
 import { desc, eq } from 'drizzle-orm'
 import {
   referralsEnabled,
+  referralPortalEnabled,
   referralInput,
   referralOperation,
   referralPeriod,
@@ -32,7 +34,8 @@ export const GET: RequestHandler = async ({ request, params, url }) => {
       .where(eq(referralPartnerAudits.partnerId, params.id))
       .orderBy(desc(referralPartnerAudits.createdAt))
       .limit(20)
-    return privateJson({ enabled: referralsEnabled(), partner, report, audits })
+    const registration = referralPortalEnabled() ? await registrationState(partner.id) : null
+    return privateJson({ enabled: referralsEnabled(), partner, report, audits, registration })
   })
 }
 export const PUT: RequestHandler = async (event) => {
