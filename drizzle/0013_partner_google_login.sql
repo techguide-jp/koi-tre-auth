@@ -1,0 +1,2 @@
+ALTER TABLE "referral_accounts" ADD COLUMN "google_firebase_uid" varchar(128);--> statement-breakpoint
+ALTER TABLE "referral_accounts" ADD CONSTRAINT "referral_accounts_google_firebase_uid_unique" UNIQUE("google_firebase_uid");

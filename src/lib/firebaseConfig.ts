@@ -5,7 +5,17 @@ import {
   setAnalyticsCollectionEnabled,
   type Analytics
 } from 'firebase/analytics'
-import { connectAuthEmulator, getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth'
+import {
+  browserPopupRedirectResolver,
+  connectAuthEmulator,
+  getAuth,
+  GoogleAuthProvider,
+  inMemoryPersistence,
+  initializeAuth,
+  signInWithPopup,
+  signOut,
+  type Auth
+} from 'firebase/auth'
 import { analyticsExclusionKey, readAnalyticsExclusion } from './analytics-preference'
 
 const firebaseConfig = {
@@ -57,16 +67,38 @@ export function setBrowserAnalyticsEnabled(enabled: boolean) {
   }
 }
 const auth: Auth | null = browser ? getAuth(app) : null
-// ローカル検証専用。デモプロジェクト以外や本番ビルドでは認証を迂回しない。
-if (
-  auth &&
-  import.meta.env.DEV &&
-  firebaseConfig.projectId?.startsWith('demo-') &&
-  import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_URL
-) {
-  connectAuthEmulator(auth, import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_URL, {
-    disableWarnings: true
-  })
+// ローカル検証専用。デモプロジェクト以外や本番ビルドでは接続しない。
+function connectDemoAuth(instance: Auth) {
+  if (
+    import.meta.env.DEV &&
+    firebaseConfig.projectId?.startsWith('demo-') &&
+    import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_URL
+  ) {
+    connectAuthEmulator(instance, import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_URL, {
+      disableWarnings: true
+    })
+  }
+}
+if (auth) connectDemoAuth(auth)
+
+// 紹介元の認証で会員のログイン状態を切り替えたり、会員プロフィールを同期したりしない。
+let partnerAuth: Auth | undefined
+export async function getPartnerGoogleToken() {
+  if (!partnerAuth) {
+    partnerAuth = initializeAuth(initializeApp(firebaseConfig, 'referral-partner'), {
+      persistence: inMemoryPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver
+    })
+    connectDemoAuth(partnerAuth)
+  }
+  const google = new GoogleAuthProvider()
+  google.setCustomParameters({ prompt: 'select_account' })
+  const result = await signInWithPopup(partnerAuth, google)
+  try {
+    return await result.user.getIdToken()
+  } finally {
+    await signOut(partnerAuth)
+  }
 }
 const provider = browser ? new GoogleAuthProvider() : null
 

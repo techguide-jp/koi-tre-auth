@@ -58,6 +58,7 @@ export interface ReferralInvitation {
   expiresAt: string
 }
 export interface ReferralPortal {
+  loginMethod: 'google' | 'email'
   publicName: string
   url: string
   recipients: { nickname: string; receivedOn: string; status: string }[]

@@ -82,6 +82,7 @@ export const referralAccounts = pgTable('referral_accounts', {
   inviteHash: varchar('invite_hash', { length: 64 }).unique(),
   inviteExpiresAt: at('invite_expires_at'),
   email: varchar('email', { length: 254 }).unique(),
+  googleFirebaseUid: varchar('google_firebase_uid', { length: 128 }).unique(),
   verifiedAt: at('verified_at'),
   challengeId: varchar('challenge_id', { length: 36 }).unique(),
   codeHash: varchar('code_hash', { length: 64 }),

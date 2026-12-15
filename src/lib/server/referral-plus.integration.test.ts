@@ -29,8 +29,11 @@ const uid = 'free',
 const now = new Date('2026-01-30T16:20:00Z')
 const origin = 'https://app.koi-tre.com'
 vi.mock('./db/client', () => ({ getDb: () => db }))
+const verifyIdToken = vi.fn<
+  (uid: string, checkRevoked?: boolean) => Promise<Record<string, unknown>>
+>(async (uid) => ({ uid }))
 vi.mock('./firebase-admin', () => ({
-  getFirebaseAdminAuth: () => ({ verifyIdToken: async (uid: string) => ({ uid }) })
+  getFirebaseAdminAuth: () => ({ verifyIdToken })
 }))
 const delivery = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
   Response.json({ id: 'fixture' })
@@ -172,6 +175,7 @@ it('登録用URL・確認コードは一度だけ使え、後日メールで再�
   const session = () => portal(event({}, '', jar))
   expect(await (await session()).json()).toEqual({
     publicName,
+    loginMethod: 'email',
     url: referralUrl(partner.code),
     recipients: [],
     more: false
@@ -185,6 +189,128 @@ it('登録用URL・確認コードは一度だけ使え、後日メールで再�
   vi.setSystemTime(now.getTime() + 7 * 86400000)
   await expect(session()).rejects.toMatchObject({ status: 401 })
 })
+function googleClaims() {
+  return {
+    uid: 'partner-google',
+    email: 'Partner@Example.test',
+    email_verified: true,
+    auth_time: Math.floor(Date.now() / 1000),
+    firebase: { sign_in_provider: 'google.com' }
+  }
+}
+function google(jar: Jar, invite?: string, claims = googleClaims()) {
+  verifyIdToken.mockResolvedValueOnce(claims)
+  return confirm(
+    event(
+      { method: 'google', invite, publicName, email: 'ignored@example.test' },
+      'google-id-token',
+      jar
+    )
+  )
+}
+
+it('Googleで招待を一度だけ使い、一般会員の作成やコード送信なしで同じマイページに戻れる', async () => {
+  const link = await invite()
+  const jar: Jar = new Map()
+  await google(jar, link.invite)
+  expect(verifyIdToken).toHaveBeenCalledWith('google-id-token', true)
+  expect(await db.select().from(schema.users)).toHaveLength(3)
+  const [saved] = await db.select().from(schema.referralAccounts)
+  expect(saved).toMatchObject({ email, googleFirebaseUid: 'partner-google', inviteHash: null })
+  const partner = await getReferral(link.id)
+  expect(partner).toMatchObject({ status: 'active', publicName })
+  expect(await load(partner.code)).toMatchObject({ offer: true })
+  const home = {
+    publicName,
+    url: referralUrl(partner.code),
+    loginMethod: 'google',
+    recipients: [],
+    more: false
+  }
+  expect(await (await portal(event({}, '', jar))).json()).toEqual(home)
+  await expect(google(new Map(), link.invite)).rejects.toMatchObject({ status: 410 })
+  await send(event({ email }))
+  expect(delivery).not.toHaveBeenCalled()
+  await expect(
+    google(new Map(), undefined, { ...googleClaims(), uid: 'other' })
+  ).rejects.toMatchObject({ status: 403 })
+  const next: Jar = new Map()
+  await google(next)
+  await expect(portal(event({}, '', jar))).rejects.toMatchObject({ status: 401 })
+  expect(await (await portal(event({}, '', next))).json()).toEqual(home)
+  await logout(event({}, '', next))
+  await expect(portal(event({}, '', next))).rejects.toMatchObject({ status: 401 })
+  await updateReferral(
+    link.id,
+    referralInput({ ...partner, status: 'paused' }),
+    partner.revision,
+    admin
+  )
+  await expect(google(new Map())).rejects.toMatchObject({ status: 403 })
+})
+
+it('Google認証の欠落・失効・別プロバイダ・未確認メール・古い認証では公開しない', async () => {
+  const link = await invite()
+  const body = {
+    method: 'google',
+    publicName,
+    invite: link.invite,
+    uid: 'forged',
+    email,
+    email_verified: true
+  }
+  const jar: Jar = new Map()
+  await expect(confirm(event(body, '', jar))).rejects.toMatchObject({ status: 401 })
+  await expect(
+    confirm(event(body, 'token', jar, '', 'https://example.test'))
+  ).rejects.toMatchObject({ status: 403 })
+  verifyIdToken.mockRejectedValueOnce(new Error('revoked'))
+  await expect(confirm(event(body, 'token', jar))).rejects.toMatchObject({ status: 401 })
+  for (const change of [
+    { firebase: { sign_in_provider: 'password' } },
+    { email_verified: false },
+    { email: '' },
+    { auth_time: googleClaims().auth_time - 301 },
+    { auth_time: undefined }
+  ]) {
+    verifyIdToken.mockResolvedValueOnce({ ...googleClaims(), ...change })
+    await expect(confirm(event(body, 'token', jar))).rejects.toMatchObject({ status: 401 })
+  }
+  expect(jar.size).toBe(0)
+  expect((await getReferral(link.id)).status).toBe('draft')
+  await google(jar, link.invite)
+})
+
+it('既存メール登録に同じアドレスのGoogleログインを自動で紐付けない', async () => {
+  const existing = await register()
+  const link = await invite()
+  await expect(google(new Map())).rejects.toMatchObject({ status: 403 })
+  await expect(google(new Map(), link.invite)).rejects.toMatchObject({ status: 409 })
+  expect((await getReferral(link.id)).status).toBe('draft')
+  await confirm(event(await requestCode({ email }), '', existing.jar))
+  expect(await (await portal(event({}, '', existing.jar))).json()).toMatchObject({
+    loginMethod: 'email'
+  })
+})
+
+it('Google登録でも再発行・期限・二重登録を検査し、途中のメール確認コードを失効させる', async () => {
+  const first = await invite()
+  const second = await invite(first.id)
+  await expect(google(new Map(), first.invite)).rejects.toMatchObject({ status: 410 })
+  const code = await requestCode({ invite: second.invite, email: 'other@example.test', publicName })
+  await google(new Map(), second.invite)
+  await expect(confirm(event(code))).rejects.toMatchObject({ status: 400 })
+  const other = await invite()
+  await expect(
+    google(new Map(), other.invite, { ...googleClaims(), email: 'changed@example.test' })
+  ).rejects.toMatchObject({ status: 409 })
+  vi.setSystemTime(now.getTime() + 7 * 86400000)
+  await expect(
+    google(new Map(), other.invite, { ...googleClaims(), uid: 'new', email: 'new@example.test' })
+  ).rejects.toMatchObject({ status: 410 })
+  expect((await getReferral(other.id)).status).toBe('draft')
+})
+
 it('送信失敗を通知し、再送上限と未登録の再訪を扱う', async () => {
   const { invite: token } = await invite()
   const data = { email, invite: token, publicName }

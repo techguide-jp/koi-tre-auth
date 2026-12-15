@@ -5,7 +5,12 @@ import {
   partnerSessionSeconds,
   readPartnerPortal
 } from '$lib/server/db/repositories/referral-accounts'
-import { confirmPartnerCode, partnerIdentity, sendPartnerCode } from '$lib/server/referral-auth'
+import {
+  confirmPartnerCode,
+  confirmPartnerGoogle,
+  partnerIdentity,
+  sendPartnerCode
+} from '$lib/server/referral-auth'
 import { privateJson } from '$lib/server/practice-request'
 import {
   readReferralBody,
@@ -29,7 +34,10 @@ export const PUT: RequestHandler = async (event) => {
   requireReferralPortal()
   const body = await readReferralBody(event.request)
   return referralOperation(async () => {
-    const token = await confirmPartnerCode(body)
+    const token =
+      body.method === 'google'
+        ? await confirmPartnerGoogle(event.request, body)
+        : await confirmPartnerCode(body)
     event.cookies.set(cookie, token, {
       path,
       httpOnly: true,
