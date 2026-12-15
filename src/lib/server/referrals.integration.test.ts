@@ -5,6 +5,8 @@ import { drizzle } from 'drizzle-orm/pglite'
 import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import * as schema from './db/schema'
+import { referralText, referralUrl } from '$lib/referral'
+import { load as loadLanding } from '../../routes/r/[code]/+page.server'
 import {
   createReferral,
   updateReferral,
@@ -134,6 +136,30 @@ async function visit(p: Awaited<ReturnType<typeof partner>>, jar = new Map<strin
 }
 
 describe('紹介元の公開と権限', () => {
+  it('紹介文のリンクから公開情報だけを取得でき、SNSの先読みでは訪問を記録しない', async () => {
+    const p = await partner()
+    const text = referralText(p)
+    const url = new URL(text.split('\n').at(-1)!)
+    expect(url.href).toBe(referralUrl(p.code))
+    expect(url.href).toBe('https://app.koi-tre.com/r/' + p.code)
+    expect(text).toContain(p.publicName)
+    expect(text).not.toContain(p.memo)
+    expect(text).not.toContain(p.name)
+    const setHeaders = vi.fn()
+    const load = () =>
+      loadLanding({ params: { code: url.pathname.split('/').at(-1) }, setHeaders } as never)
+    expect(await load()).toEqual({
+      partner: { id: p.id, code: p.code, publicName: p.publicName, message: p.message }
+    })
+    expect(setHeaders).toHaveBeenCalledWith({
+      'cache-control': 'no-store',
+      'x-robots-tag': 'noindex, follow'
+    })
+    expect(await db.select().from(schema.referralVisits)).toHaveLength(0)
+    expect(await db.select().from(schema.referralEvents)).toHaveLength(0)
+    await updateReferral(p.id, { ...input, status: 'paused' }, p.revision, admin)
+    await expect(load()).rejects.toMatchObject({ status: 404 })
+  })
   it('管理名・公開名の名前検索をどちらも公開状態で絞り込む', async () => {
     const matching = '合同紹介先'
     async function create(name: string, publicName: string, status: 'active' | 'paused' | 'draft') {

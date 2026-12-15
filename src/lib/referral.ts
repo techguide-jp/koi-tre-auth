@@ -59,12 +59,17 @@ export interface ReferralList {
 export function referralUrl(code: string) {
   return 'https://app.koi-tre.com/r/' + code
 }
+export const referralTitle = '会う日の前に、会話の予行練習。'
+export const referralDescription =
+  'コイトレなら、登録なしでAIとの会話を1往復、無料で試せます。返事のあとに、会話を続けるヒントが届きます。'
+export const referralCta = '無料で会話を体験する'
 export function referralText(partner: Pick<ReferralPartner, 'publicName' | 'code'>) {
-  return (
-    partner.publicName +
-    'からのご案内です。会う前に、会話をひとつ試してみませんか。Koi-Treでは登録せずにAIとの1往復と振り返りを体験できます。会話ネタ帳も無料で読めます。\n' +
+  return [
+    partner.publicName + 'からのご案内です。',
+    referralTitle,
+    referralDescription,
     referralUrl(partner.code)
-  )
+  ].join('\n')
 }
 export function referralCsv(report: ReferralReport, name: string) {
   const cell = (s: string) =>

@@ -4,10 +4,14 @@
   import { get } from 'svelte/store'
   import { authReady, user, authenticatedFetch } from '$lib/stores'
   import { canMeasureReferral, trackEvent } from '$lib/analytics'
+  import { referralCta, referralDescription, referralTitle, referralUrl } from '$lib/referral'
+  import { SHARE_IMAGE } from '$lib/seo'
+  import ReferralWalkthrough from '$lib/components/referrals/ReferralWalkthrough.svelte'
   import type { PageProps } from './$types'
   let { data }: PageProps = $props()
   let moving = $state('')
   let mounted = $state(false)
+  let authChecked: Promise<void>
   let task: Promise<void> | null = null
   let taskCode = ''
   let alive = true
@@ -21,13 +25,13 @@
       await previous
       if (!(await canMeasureReferral()) || !alive) return
       if (data.partner.code !== code) return
-      const init = {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-koi-measurement': 'external' },
-        body: JSON.stringify({ code, requestId: crypto.randomUUID() }),
-        signal: AbortSignal.timeout(2000)
-      }
       try {
+        const init = {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-koi-measurement': 'external' },
+          body: JSON.stringify({ code, requestId: crypto.randomUUID() }),
+          signal: AbortSignal.timeout(2000)
+        }
         const response = get(user)
           ? await authenticatedFetch('/api/referrals/visits', init)
           : await fetch('/api/referrals/visits', { ...init, credentials: 'same-origin' })
@@ -45,8 +49,14 @@
   onMount(() => {
     mounted = true
     alive = true
-    const unsubscribe = authReady.subscribe((value) => {
-      if (value) void record()
+    let unsubscribe: () => void
+    authChecked = new Promise((resolve) => {
+      unsubscribe = authReady.subscribe((value) => {
+        if (value) {
+          resolve()
+          void record()
+        }
+      })
     })
     const visible = () => void record()
     document.addEventListener('visibilitychange', visible)
@@ -69,256 +79,464 @@
     if (moving) return
     moving = target
     try {
-      await record()
-      await goto(target)
+      // 表示直後のタップでも紹介を引き継ぐ。認証や計測の遅延で体験を止めない。
+      await Promise.race([
+        authChecked.then(record),
+        new Promise((resolve) => setTimeout(resolve, 2200))
+      ])
+      if (alive) await goto(target)
     } finally {
       moving = ''
     }
   }
 </script>
 
-<svelte:head
-  ><title>紹介から始める会話体験 | Koi-Tre</title><meta
-    name="description"
-    content="会う前に、会話をひとつ試す。登録不要でAIとの1往復と振り返りを体験できます。"
-  /><meta property="og:title" content="会う前に、会話をひとつ試す | Koi-Tre" /><meta
+<svelte:head>
+  <title>{referralTitle} | Koi-Tre</title>
+  <meta name="description" content={referralDescription} />
+  <meta property="og:locale" content="ja_JP" />
+  <meta property="og:site_name" content="Koi-Tre（コイトレ）" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content={referralTitle + ' | Koi-Tre'} />
+  <meta
     property="og:description"
-    content="登録不要で、AIとの1往復と振り返り。会話ネタ帳も無料で読めます。"
-  /><meta property="og:type" content="website" /></svelte:head
->
-<div class="referral-landing">
-  <p class="source">{data.partner.publicName}からのご紹介</p>
-  <div class="hero">
-    <div>
-      <p class="eyebrow">会う日の前に、小さな準備を。</p>
-      <h1>会う前に、<br />会話をひとつ試す。</h1>
-      <p class="lead">何を話すか迷う日も、<br />自分の言葉で、少しずつ。</p>
-      {#if data.partner.message}<p class="partner-message">{data.partner.message}</p>{/if}
-      <div class="cta">
-        <a
-          href="/try"
-          class="button primary"
-          aria-disabled={!!moving}
-          onclick={(event) => follow(event, '/try')}
-          >{moving === '/try' ? '体験を準備しています…' : '登録せずに1往復を体験する →'}</a
-        ><span>無料・プロフィール入力不要</span>
-      </div>
-    </div>
-    <div class="sample">
-      <p class="sample-title">たとえば、こんなひと言から。</p>
-      <div class="bubble partner">お休みの日は、どんなふうに過ごしていますか？</div>
-      <div class="bubble self">最近は散歩が楽しみです。歩くときは目的地を決めますか？</div>
-      <p class="sample-note">自分の話を少し添えて、相手の言葉を待ってみる。</p>
-      <p class="fiction">会話例は架空のやり取りです。</p>
-    </div>
-  </div>
-  <div class="steps">
-    <div>
-      <span>01</span>
-      <h2>話したい相手を選ぶ</h2>
-      <p>男性・女性のAIキャラクターから選べます。ご自身の性別登録は不要です。</p>
-    </div>
-    <div>
-      <span>02</span>
-      <h2>自分の言葉で1回返す</h2>
-      <p>短い返事でも大丈夫。まずは、今思いつくひと言から。</p>
-    </div>
-    <div>
-      <span>03</span>
-      <h2>ヒントを持ち帰る</h2>
-      <p>相手の返事と、あなたの言葉への振り返りが届きます。</p>
-    </div>
-  </div>
-  <section class="reading">
-    <div>
-      <p class="eyebrow">読むところから始めたい方へ</p>
-      <h2>次のひと言が見つかる、会話ネタ帳。</h2>
-      <p>初対面や沈黙したときの聞き方と返し方。18の話題を登録なしで読めます。</p>
-    </div>
-    <a class="button secondary" href="/topics" onclick={(event) => follow(event, '/topics')}
-      >無料の会話ネタ帳へ →</a
+    content={data.partner.publicName + 'からのご紹介。' + referralDescription}
+  />
+  <meta property="og:url" content={referralUrl(data.partner.code)} />
+  <meta property="og:image" content={SHARE_IMAGE} />
+  <meta property="og:image:alt" content="カフェで穏やかに会話する二人のイラスト" />
+  <meta name="twitter:card" content="summary_large_image" />
+</svelte:head>
+
+{#snippet trial()}
+  <div class="trial">
+    <a
+      href="/try"
+      class="button primary"
+      aria-disabled={!!moving}
+      onclick={(event) => follow(event, '/try')}
     >
+      {moving === '/try' ? '体験を準備しています…' : referralCta}
+      <svg
+        width="28"
+        height="20"
+        viewBox="0 0 28 20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <path d="M1 10h25m-8-8 8 8-8 8"></path>
+      </svg>
+    </a>
+    <p>登録不要・プロフィール入力なしで1往復</p>
+  </div>
+{/snippet}
+
+<div class="referral-landing">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="headline">
+      <p class="source">
+        <svg
+          width="27"
+          height="22"
+          viewBox="0 0 28 22"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <rect x="1" y="1.5" width="26" height="19" rx="1"></rect>
+          <path d="m1.5 2 12.5 11L26.5 2M1.5 20l10-9m15 9-10-9"></path>
+        </svg>
+        <span>{data.partner.publicName}からのご紹介</span>
+      </p>
+      <h1 id="hero-title">
+        会う日の前に、<br /><span
+          >会話の<em
+            >予行練習<svg viewBox="0 0 224 16" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M1 12Q83 -6 223 12Q102 2 3 16Z" fill="#ebb16f"></path>
+              <path
+                d="M3 10Q90 -4 218 12M5 15Q102 1 209 12"
+                fill="none"
+                stroke="#e7aa61"
+                opacity=".65"
+              ></path>
+            </svg></em
+          >。</span
+        >
+      </h1>
+    </div>
+    <img
+      class="scene"
+      src="/images/cafe-conversation.jpg"
+      width="1448"
+      height="1086"
+      fetchpriority="high"
+      alt="木漏れ日の入るカフェで向かい合って話す二人"
+    />
+    <p class="lead">
+      初対面で、何を話そう？<br />
+      AIとひと言ずつやりとりして、<br />
+      会話を続けるヒントを見つけましょう。
+    </p>
+    {@render trial()}
   </section>
-  <section class="notes">
-    <h2>安心して試すために</h2>
-    <p>
-      お相手はAIです。実名・連絡先や、実際のお相手を特定できる情報は入力しないでください。返答はAIに送信し、体験の再開と振り返りのために保存します。
-    </p>
-    <p>
-      継続する通常練習にはGoogleログインが必要です。利用枠・有料プランは<a href="/pricing"
-        >料金と遊べる範囲</a
-      >で確認できます。
-    </p>
-    <p>
-      紹介元ごとの利用状況を集計します。紹介元向けのレポートに会話本文や個人別の評価は含みません。詳しくは<a
-        href="/about#data">会話とデータの扱い</a
-      >をご覧ください。
-    </p>
-    <a href="/guides">場面ごとの会話ガイドを読む →</a>
+
+  {#if data.partner.message}
+    <aside class="letter">
+      <p>{data.partner.message}</p>
+      <p>{data.partner.publicName}より</p>
+    </aside>
+  {/if}
+
+  <section id="steps" aria-labelledby="steps-heading">
+    <h2 id="steps-heading">無料体験の流れ</h2>
+    <ReferralWalkthrough />
+    <a
+      class="topics"
+      href="/topics"
+      aria-disabled={!!moving}
+      onclick={(event) => follow(event, '/topics')}
+    >
+      <svg
+        width="32"
+        height="26"
+        viewBox="0 0 32 26"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        aria-hidden="true"
+      >
+        <path d="M16 6Q10 1 1 3v18q9-2 15 3 6-5 15-3V3Q22 1 16 6v18" stroke-linejoin="round"></path>
+      </svg>
+      <span>会話ネタ帳を無料で読む <span aria-hidden="true">→</span></span>
+    </a>
+  </section>
+
+  <section id="faq" aria-labelledby="faq-heading">
+    <h2 id="faq-heading">よくある質問</h2>
+    <details open>
+      <summary>無料でどこまで試せますか？</summary>
+      <p>
+        登録なしで、AIとの1往復と振り返りを無料で試せます。続けて練習するにはGoogleログインが必要です。利用できる回数は<a
+          href="/pricing">料金と遊べる範囲</a
+        >で確認できます。
+      </p>
+    </details>
+    <details>
+      <summary>何を話せばいいか分からなくても大丈夫？</summary>
+      <p>
+        相手のAIから話しかけてくれるので、短い返事から始められます。話題に迷ったときは、<a
+          href="/guides">場面ごとの会話ガイド</a
+        >も参考にしてください。
+      </p>
+    </details>
+    <details>
+      <summary>紹介した人に会話の内容は伝わりますか？</summary>
+      <p>
+        いいえ。紹介元ごとにページの表示や体験の利用件数を集計しますが、紹介元へのレポートに会話の本文や個人別の評価は含まれません。
+      </p>
+    </details>
+    <details>
+      <summary>入力した内容はどう扱われますか？</summary>
+      <p>
+        入力内容はAIに送信し、体験の再開や振り返りのために保存します。実名や連絡先、実際のお相手が特定できる情報は入力しないでください。詳しくは<a
+          href="/about#data">会話とデータの扱い</a
+        >をご覧ください。
+      </p>
+    </details>
+    {@render trial()}
   </section>
 </div>
 
 <style>
   .referral-landing {
-    width: 100%;
-    padding: 32px 0 60px;
-    color: var(--ink);
-  }
-  .source {
-    font-size: var(--text-sm);
-    color: var(--accent);
-    border-left: 3px solid var(--accent);
-    padding: 8px 16px;
-    margin-bottom: 32px;
-    overflow-wrap: anywhere;
+    --rose: #a3495f;
+    --rule: #e2bcc5;
+    --blush: #f8edec;
+    min-width: 0;
   }
   .hero {
     display: grid;
-    grid-template-columns: 1.15fr 1fr;
+    grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
     align-items: center;
-    gap: 48px;
-    padding: 20px 0 48px;
+    padding: 0.65rem 0;
+  }
+  .headline {
+    align-self: end;
+    container-type: inline-size;
+    width: 100%;
+    position: relative;
+    z-index: 1;
+  }
+  .source {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: clamp(0.94rem, 1.45vw, 1.25rem);
+    margin: 1rem 0 1.1rem;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+  }
+  .source svg {
+    flex: none;
+    color: var(--rose);
   }
   h1 {
-    font-family: 'Shippori Mincho', serif;
-    font-size: clamp(2.3rem, 5vw, 3.6rem);
-    line-height: 1.65;
-    letter-spacing: 0.04em;
-    margin: 12px 0 24px;
+    font-size: min(12.25cqi, 4rem);
+    white-space: nowrap;
+    line-height: 1.38;
+    letter-spacing: 0.02em;
+    font-weight: 700;
+  }
+  h1 > span {
+    color: var(--rose);
+  }
+  em {
+    display: inline-block;
+    position: relative;
+    font-style: normal;
+  }
+  em svg {
+    position: absolute;
+    left: -2%;
+    width: 106%;
+    height: 0.28em;
+    bottom: -0.04em;
+    z-index: -1;
+  }
+  .scene {
+    grid-area: 1 / 2 / 4 / 3;
+    width: 100%;
+    aspect-ratio: 1.45;
+    object-fit: cover;
+    mask-image:
+      linear-gradient(to right, transparent, black 5%, black 96%, transparent),
+      linear-gradient(transparent, black 6%, black 94%, transparent);
+    mask-composite: intersect;
   }
   .lead {
-    font-size: 1.12rem;
-    line-height: 2;
+    font-size: clamp(0.96rem, 1.45vw, 1.25rem);
+    margin: 1.55rem 0 1.35rem;
+    letter-spacing: 0.02em;
+    line-height: 1.72;
   }
-  .partner-message {
-    white-space: pre-wrap;
-    line-height: 1.9;
+  .trial {
+    align-self: start;
+    text-align: center;
+    width: 87%;
+    margin-bottom: 0.9rem;
+  }
+  .trial .button {
+    width: 100%;
+    min-height: clamp(3.65rem, 4.5vw, 4.25rem);
+    border-radius: 3rem;
+    font-size: clamp(1rem, 1.7vw, 1.5rem);
+    letter-spacing: 0.05em;
+    background: var(--rose);
+    padding-inline: 0.65rem;
+    gap: 1.25rem;
+  }
+  .trial .button:hover {
+    background: var(--accent-hover);
+  }
+  .trial p {
+    font-size: clamp(var(--text-xs), 1.1vw, 0.94rem);
+    color: var(--muted);
+    margin-top: 0.45rem;
+    letter-spacing: 0.03em;
+  }
+  a[aria-disabled='true'] {
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  .letter {
+    max-width: 44rem;
+    margin: 0 auto 2.5rem;
+    padding: 0.25rem 1.4rem;
+    border-left: 2px solid var(--rule);
     overflow-wrap: anywhere;
-    margin-top: 24px;
+    white-space: pre-wrap;
   }
-  .cta {
-    margin-top: 28px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
-  .cta span {
-    font-size: 0.8rem;
-    color: var(--muted);
-  }
-  .sample {
-    border: 1px solid var(--border);
-    border-radius: 24px;
-    background: #efeee4;
-    padding: 28px 24px;
-  }
-  .sample-title {
-    font-size: var(--text-sm);
-    color: var(--muted);
-    margin: 0 0 24px;
-  }
-  .bubble {
-    font-size: var(--text-sm);
-    line-height: 1.9;
-    border-radius: 14px;
-    padding: 16px 18px;
-    box-shadow: 0 2px 10px #00000004;
-  }
-  .partner {
-    background: #fffdf9;
-    margin-right: 25px;
-  }
-  .self {
-    background: #e1e8d9;
-    margin: 18px 0 0 25px;
-  }
-  .sample-note {
-    font-size: var(--text-sm);
-    line-height: 1.9;
-    margin: 24px 0 10px;
-  }
-  .fiction {
-    font-size: 0.75rem;
-    color: var(--muted);
-  }
-  .steps {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 28px;
-    border-top: 1px solid var(--border);
-    padding: 32px 0;
-  }
-  .steps span {
+  .letter p + p {
     color: var(--accent);
-    font-size: 0.85rem;
-    letter-spacing: 0.1em;
+    font-size: var(--text-sm);
+    margin-top: 0.5rem;
+    text-align: right;
   }
   h2 {
-    font-size: 1.15rem;
-    line-height: 1.7;
-  }
-  .steps p,
-  .reading p,
-  .notes p {
-    font-size: var(--text-sm);
-    line-height: 1.9;
-    color: var(--muted);
-  }
-  .reading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    background: #f1eee4;
-    border-radius: 16px;
-    padding: 28px;
-    margin: 24px 0 40px;
+    justify-content: center;
+    gap: 1.8rem;
+    letter-spacing: 0.06em;
+    font-size: clamp(1.55rem, 3vw, 2.5rem);
+    font-weight: 700;
+    margin-bottom: 1.5rem;
   }
-  .notes {
-    max-width: 50rem;
-    margin: 0 auto;
-    border-top: 1px solid var(--border);
-    padding-top: 24px;
+  h2::before,
+  h2::after {
+    content: '';
+    width: min(5rem, 10vw);
+    height: 1px;
+    background: var(--rose);
   }
-  .notes h2 {
-    font-size: var(--text-base);
+  #steps {
+    padding: 1.2rem 0;
+    background: var(--blush);
+    box-shadow: 0 0 0 100vmax var(--blush);
+    clip-path: inset(0 -100vmax);
   }
-  .button[aria-disabled='true'] {
-    opacity: 0.7;
-    pointer-events: none;
+  .topics {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: fit-content;
+    gap: 0.85rem;
+    margin: 1.6rem auto 0;
+    padding: 0.5rem;
+    font-family: var(--font-editorial);
+    font-weight: 700;
+    font-size: clamp(1rem, 2vw, 1.25rem);
+    text-decoration: underline;
+    text-underline-offset: 0.36em;
+  }
+  .topics:hover {
+    color: var(--accent-hover);
+  }
+  #faq {
+    width: min(100%, 65rem);
+    margin-inline: auto;
+    padding: 2.5rem 0 0.5rem;
+  }
+  #faq h2 {
+    margin-bottom: 0.55rem;
+  }
+  details {
+    border-bottom: 1px solid var(--rule);
+  }
+  summary {
+    display: grid;
+    text-wrap: balance;
+    grid-template-columns: 2.8rem 1fr 1.2rem;
+    align-items: center;
+    gap: 1.2rem;
+    padding: 1.05rem 0.75rem;
+    list-style: none;
+    font: 600 clamp(1.04rem, 1.75vw, 1.45rem)/1.6 var(--font-editorial);
+    cursor: pointer;
+  }
+  summary:hover {
+    color: var(--accent);
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::before {
+    content: 'Q';
+    font:
+      1.9rem/1 Georgia,
+      serif;
+    color: var(--rose);
+    border-right: 1px solid var(--rule);
+  }
+  summary::after {
+    content: '';
+    width: 100%;
+    aspect-ratio: 1;
+    background:
+      linear-gradient(var(--rose) 0 0) center/100% 2px no-repeat,
+      linear-gradient(var(--rose) 0 0) center/2px 100% no-repeat;
+  }
+  details[open] summary::after {
+    background-size:
+      100% 2px,
+      0 0;
+  }
+  details p {
+    padding: 0 1.25rem 1.65rem 4.75rem;
+    line-height: 2;
+  }
+  details a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  #faq .trial {
+    width: min(30rem, 100%);
+    margin: 2.4rem auto 0;
+  }
+  @media (min-width: 701px) and (max-width: 960px) {
+    .hero {
+      grid-template-columns: 45% 55%;
+    }
+    .trial {
+      width: 96%;
+    }
+    .trial .button {
+      gap: 0.55rem;
+    }
   }
   @media (max-width: 700px) {
     .hero {
-      grid-template-columns: 1fr;
-      gap: 28px;
-      padding-top: 0;
-    }
-    .sample {
-      padding: 24px;
-    }
-    .steps {
-      grid-template-columns: 1fr;
-      gap: 20px;
-    }
-    .steps h2 {
-      margin: 6px 0;
-    }
-    .steps p {
-      margin: 0;
-    }
-    .reading {
+      display: flex;
       flex-direction: column;
-      align-items: stretch;
-      padding: 22px;
+      text-align: center;
+      padding: 1.2rem 0 1.8rem;
+    }
+    .headline,
+    .trial {
+      align-self: center;
     }
     .source {
-      margin-bottom: 16px;
+      justify-content: center;
+      gap: 0.55rem;
+      font-size: var(--text-sm);
+      margin: 0 0 0.55rem;
     }
-    .cta .button {
-      width: 100%;
-      box-sizing: border-box;
-      text-align: center;
+    .source svg {
+      width: 1.3rem;
+    }
+    h1 {
+      font-size: min(11cqi, 2.75rem);
+    }
+    .scene {
+      width: min(100%, 26rem);
+      margin-top: 0.8rem;
+      aspect-ratio: 1.65;
+      object-position: center 40%;
+    }
+    .lead {
+      font-size: clamp(0.88rem, 4.1vw, 1rem);
+      margin: 0.75rem 0 1rem;
+    }
+    .trial {
+      width: min(100%, 23rem);
+      margin-bottom: 0;
+    }
+    .trial .button {
+      min-height: 3.4rem;
+      font-size: 1.05rem;
+      gap: 0.8rem;
+    }
+    .trial p {
+      letter-spacing: 0;
+    }
+    h2 {
+      gap: 1rem;
+    }
+    summary {
+      grid-template-columns: 1.9rem 1fr 1rem;
+      gap: 0.7rem;
+      padding-inline: 0;
+      font-size: 1rem;
+    }
+    summary::before {
+      font-size: 1.35rem;
+    }
+    details p {
+      padding: 0 0.25rem 1.25rem 2.6rem;
+      font-size: 0.93rem;
     }
   }
 </style>

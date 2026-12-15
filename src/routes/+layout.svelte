@@ -15,7 +15,10 @@
     const response = await authenticatedFetch('/api/me/permissions')
     return (await response.json()).knowledgeAdmin === true
   })
-  const routeState = toStore(() => ({ route: page.route }))
+  const routeState = toStore(() => ({
+    route: page.route,
+    invitation: page.route.id === '/r/[code]' && page.status === 200
+  }))
   $: adminRoute = $routeState.route.id === '/admin' || $routeState.route.id?.startsWith('/admin/')
   $: canAdmin = $adminAccess === 'allowed'
   $: adminMode = adminRoute && canAdmin
@@ -25,8 +28,12 @@
 </script>
 
 <Seo />
-<div class="app">
-  {#if adminMode}<AdminHeader />{:else}<Header canAdmin={canAdmin} />{/if}
+<div class="app" class:invitation={$routeState.invitation}>
+  {#if adminMode}
+    <AdminHeader />
+  {:else}
+    <Header canAdmin={canAdmin} invitation={$routeState.invitation} />
+  {/if}
 
   <main>
     {#if !adminRoute || canAdmin}
@@ -61,13 +68,16 @@
     min-height: 100vh;
   }
 
+  .invitation {
+    --referral-width: clamp(72rem, 89vw, 85rem);
+  }
   main {
     flex: 1;
     display: flex;
     flex-direction: column;
     padding: 0 2rem;
     width: 100%;
-    max-width: 72rem;
+    max-width: var(--referral-width, 72rem);
     margin: 0 auto;
     box-sizing: border-box;
   }

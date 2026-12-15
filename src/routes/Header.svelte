@@ -4,6 +4,7 @@
   import { user } from '$lib/stores'
   import AnnouncementBell from '$lib/components/AnnouncementBell.svelte'
   export let canAdmin = false
+  export let invitation = false
   let pending = false
   let message = ''
   async function logout() {
@@ -20,7 +21,7 @@
   }
 </script>
 
-<header>
+<header class:invitation={invitation}>
   <a class="brand" href="/" aria-label="Koi-Tre コイトレ ホーム"
     ><svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true"
       ><path
@@ -35,19 +36,26 @@
       ></path><circle cx="25" cy="22" r="1.2" fill="currentColor"></circle></svg
     ><span class="brand-name">Koi-Tre<span class="brand-kana">コイトレ</span></span></a
   >
-  <nav aria-label="メインメニュー">
-    {#if $user && canAdmin}<a class="admin-link" href="/admin">管理者モード</a>{/if}
-    <a class="topics-link" href="/topics">会話ネタ帳</a>
-    {#if $user}<a class="album-link" href="/memories">アルバム</a><a href="/account">マイページ</a
-      >{:else}<a class="try-link" href="/try">会話を体験</a>{/if}<a href="/pricing">料金</a><a
-      class="contact-link"
-      href="/about">使い方</a
-    >{#if $user}<button class="logout" disabled={pending} aria-busy={pending} on:click={logout}
-        >{pending ? 'ログアウト中…' : 'ログアウト'}</button
-      >{:else}<a class="login-link" href="/login">ログイン<span aria-hidden="true"> →</span></a
-      >{/if}
-  </nav>
-  <AnnouncementBell />
+  {#if invitation}
+    <nav aria-label="紹介ページ">
+      <a href="#steps">体験の流れ</a>
+      <a href="#faq">よくある質問</a>
+    </nav>
+  {:else}
+    <nav aria-label="メインメニュー">
+      {#if $user && canAdmin}<a class="admin-link" href="/admin">管理者モード</a>{/if}
+      <a class="topics-link" href="/topics">会話ネタ帳</a>
+      {#if $user}<a class="album-link" href="/memories">アルバム</a><a href="/account">マイページ</a
+        >{:else}<a class="try-link" href="/try">会話を体験</a>{/if}<a href="/pricing">料金</a><a
+        class="contact-link"
+        href="/about">使い方</a
+      >{#if $user}<button class="logout" disabled={pending} aria-busy={pending} on:click={logout}
+          >{pending ? 'ログアウト中…' : 'ログアウト'}</button
+        >{:else}<a class="login-link" href="/login">ログイン<span aria-hidden="true"> →</span></a
+        >{/if}
+    </nav>
+    <AnnouncementBell />
+  {/if}
 </header>
 {#if message}<p class="error" role="alert">{message}</p>{/if}
 
@@ -63,6 +71,24 @@
     align-items: center;
     gap: 1rem;
     border-bottom: 1px solid var(--border);
+  }
+  .invitation {
+    max-width: var(--referral-width);
+    padding-block: 0.85rem;
+    border-color: #c9949f;
+  }
+  .invitation .brand-name {
+    letter-spacing: 0.04em;
+  }
+  .invitation nav {
+    gap: clamp(0.75rem, 2.6vw, 2.25rem);
+    font-size: clamp(0.8125rem, 1.3vw, 1.08rem);
+    font-weight: 500;
+  }
+  .invitation nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
   .brand {
     display: flex;
@@ -181,6 +207,14 @@
     }
     .brand {
       gap: 0.45rem;
+    }
+  }
+  @media (max-width: 360px) {
+    .invitation {
+      --header-padding-inline: 0.85rem;
+    }
+    .invitation .brand-name {
+      font-size: 1.18rem;
     }
   }
 </style>

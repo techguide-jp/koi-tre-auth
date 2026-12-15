@@ -4,6 +4,8 @@
   import { authenticatedFetch, authReady, user } from '$lib/stores'
   import { createAdminReport } from '$lib/admin-report'
   import {
+    referralCta,
+    referralTitle,
     referralStatusLabels,
     referralText,
     referralUrl,
@@ -201,11 +203,10 @@
       <section class="panel preview">
         <p class="eyebrow">案内ページの内容</p>
         <p class="public-name">{draft.publicName || '紹介元の公開名'}からのご紹介</p>
-        <h2>会う前に、<br />会話をひとつ試す。</h2>
-        <p class="public-message">
-          {draft.message || '話す前に少しだけ、自分の言葉を試してみませんか。'}
-        </p>
-        <div class="preview-cta">登録不要で、1往復を体験</div>
+        <h2>{referralTitle}</h2>
+        <img src="/images/cafe-conversation.jpg" alt="" width="1448" height="1086" />
+        {#if draft.message}<p class="public-message">{draft.message}</p>{/if}
+        <div class="preview-cta">{referralCta}</div>
         <p class="ops-muted">
           これは管理画面内のプレビューです。変更を保存すると専用ページに反映されます。
         </p>
@@ -340,7 +341,7 @@
     margin: 0;
   }
   .preview {
-    background: #f2f0e6;
+    background: var(--surface);
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -349,8 +350,10 @@
   .preview h2 {
     font-size: clamp(1.7rem, 3vw, 2.5rem);
     line-height: 1.6;
+    word-break: auto-phrase;
   }
   .public-name {
+    overflow-wrap: anywhere;
     color: var(--accent);
     font-size: var(--text-sm);
   }
@@ -362,7 +365,7 @@
     background: var(--accent);
     color: white;
     padding: 15px 20px;
-    border-radius: 8px;
+    border-radius: 2rem;
     text-align: center;
     margin: 8px 0;
   }
