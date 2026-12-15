@@ -216,14 +216,14 @@ export async function readPartnerPortal(token: string, page: number): Promise<Re
   const rows = await getDb()
     .select({
       nickname: referralClaims.nickname,
-      received: referralClaims.consentedAt,
+      received: referralClaims.claimedAt,
       expires: creditGrants.expiresAt,
       revoked: creditGrants.revokedAt
     })
     .from(referralClaims)
     .innerJoin(creditGrants, eq(referralClaims.grantId, creditGrants.id))
     .where(eq(referralClaims.partnerId, partner.id))
-    .orderBy(desc(referralClaims.consentedAt), desc(referralClaims.grantId))
+    .orderBy(desc(referralClaims.claimedAt), desc(referralClaims.grantId))
     .limit(size + 1)
     .offset((page - 1) * size)
   return {

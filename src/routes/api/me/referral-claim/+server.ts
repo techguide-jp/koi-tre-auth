@@ -30,9 +30,8 @@ export const POST: RequestHandler = async (event) => {
   const actor = await requireFirebaseUser(event.request)
   requireReferralPortal()
   if (isKnowledgeAdmin(actor.uid, actor)) throw error(403, '管理者は紹介特典の対象外です。')
-  const { code, publicName, nickname, consent } = await readReferralBody(event.request)
+  const { code, publicName, nickname } = await readReferralBody(event.request)
   if (!validReferralCode(code)) throw error(400, '紹介リンクを確認してください。')
-  if (consent !== true) throw error(400, '紹介元に共有する情報を確認し、同意してください。')
   const name = referralName(nickname, 30),
     source = referralName(publicName)
   if (name.includes('@') || /\d{10}/.test(name.replace(/[\s-]/g, '')))

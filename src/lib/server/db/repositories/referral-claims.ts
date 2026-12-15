@@ -134,8 +134,8 @@ export async function claimReferralPlus(
       partnerId: partner.id,
       nickname,
       grantId,
-      consentedAt: now,
-      consentedTo: publicName
+      claimedAt: now,
+      partnerPublicName: publicName
     })
     return { expiresAt: expiresAt.toISOString(), alreadyClaimed: false }
   })

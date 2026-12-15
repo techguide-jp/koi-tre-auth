@@ -1,5 +1,5 @@
 {
-  "id": "ac11f4fe-ce52-48bc-86db-be6fa419881a",
+  "id": "8747bb9e-4989-4e8d-9031-ad8620517bc8",
   "prevId": "c05924a6-4f0e-4d29-8516-d8cffcf3cd6a",
   "version": "7",
   "dialect": "postgresql",
@@ -1881,14 +1881,14 @@
           "primaryKey": false,
           "notNull": true
         },
-        "consented_to": {
-          "name": "consented_to",
+        "partner_public_name": {
+          "name": "partner_public_name",
           "type": "varchar(100)",
           "primaryKey": false,
           "notNull": true
         },
-        "consented_at": {
-          "name": "consented_at",
+        "claimed_at": {
+          "name": "claimed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
@@ -1905,7 +1905,7 @@
               "nulls": "last"
             },
             {
-              "expression": "consented_at",
+              "expression": "claimed_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

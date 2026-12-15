@@ -16,7 +16,6 @@
   const endpoint = '/api/me/referral-claim'
   const login = $derived('/login?referral=' + code)
   let nickname = $state(''),
-    consent = $state(false),
     busy = $state(''),
     message = $state('')
   let blocked = $state(''),
@@ -30,7 +29,7 @@
     try {
       const response = await authenticatedFetch(endpoint, {
         method: claim ? 'POST' : 'GET',
-        body: claim ? JSON.stringify({ code, publicName, nickname, consent }) : undefined,
+        body: claim ? JSON.stringify({ code, publicName, nickname }) : undefined,
         signal: AbortSignal.timeout(12000)
       })
       const result = await response.json()
@@ -57,7 +56,7 @@
   <p>
     新規・既存の無料会員が対象です。すべての紹介を通じて1アカウント1回限り。自動課金はありません。
   </p>
-  {#if !$user}<p>Googleでログインし、ニックネームと共有内容を確認して受け取れます。</p>{/if}
+  {#if !$user}<p>Googleでログインし、ニックネームを入力すると受け取れます。</p>{/if}
   {#if !$authReady}
     <p role="status">ログイン状態を確認しています…</p>
   {:else if !$user}
@@ -99,7 +98,7 @@
       }}
     >
       <label
-        >紹介元に見せるニックネーム
+        >ニックネーム
         <input
           required
           maxlength="30"
@@ -109,18 +108,11 @@
         />
       </label>
       <p class="small" id="privacy">
-        実名や連絡先は入力しないでください。会話・評価・メールアドレスは共有しません。
+        実名や連絡先は入力しないでください。特典を受け取ると、紹介元にはニックネーム・受取日・特典の状態だけが表示されます。
       </p>
-      <label class="consent"
-        ><input type="checkbox" required bind:checked={consent} disabled={!!busy} /><span
-          >「{publicName}」にニックネーム・受取日・特典の状態を共有することに同意します。</span
-        ></label
-      >
       {#if message}<p class="error" role="alert">{message}</p>{/if}
-      <button
-        class="button primary"
-        disabled={!!busy || !nickname.trim() || !consent}
-        aria-busy={!!busy}>{busy ? '受け取り中…' : 'Plusを1か月無料で受け取る'}</button
+      <button class="button primary" disabled={!!busy || !nickname.trim()} aria-busy={!!busy}
+        >{busy ? '受け取り中…' : 'Plusを1か月無料で受け取る'}</button
       >
     </form>
   {/if}
@@ -161,7 +153,7 @@
     min-width: 0;
     font-weight: 600;
   }
-  input:not([type='checkbox']) {
+  input {
     width: 100%;
     min-width: 0;
     display: block;
@@ -170,22 +162,6 @@
     border-radius: 8px;
     padding: 0.65rem;
     margin-top: 0.35rem;
-  }
-  label.consent {
-    display: flex;
-    align-items: start;
-    gap: 0.65rem;
-    font-weight: 400;
-    font-size: var(--text-sm);
-    padding: 0.4rem 0;
-    cursor: pointer;
-  }
-  input[type='checkbox'] {
-    width: 1.25rem;
-    height: 1.25rem;
-    flex: none;
-    accent-color: var(--accent);
-    margin-top: 0.1rem;
   }
   .text-link {
     display: inline-block;

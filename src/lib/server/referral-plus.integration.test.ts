@@ -117,7 +117,7 @@ async function register(address = email, id?: string) {
   const payload = await requestCode({ invite: link.invite, email: address, publicName })
   await confirm(event(payload, '', jar))
   const partner = await getReferral(link.id)
-  const body = { code: partner.code, publicName, nickname: 'ココ', consent: true }
+  const body = { code: partner.code, publicName, nickname: 'ココ' }
   return { jar, partner, body, payload }
 }
 const load = (code: string) => landing({ params: { code }, setHeaders: vi.fn() } as never)
@@ -196,13 +196,13 @@ it('送信失敗を通知し、再送上限と未登録の再訪を扱う', asyn
   expect(Object.keys(await result.json())).toEqual(['challengeId'])
   expect(delivery).toHaveBeenCalledTimes(5)
 })
-it('同意した3項目だけを本人に返し、未認証・他社・停止中の閲覧と新規付与を拒否する', async () => {
+it('ニックネームだけで受け取れ、公開中の紹介元本人だけが3項目を閲覧できる', async () => {
   const a = await register(),
     b = await register('second@example.test')
   await expect(portal(event({ id: a.partner.id }, admin))).rejects.toMatchObject({ status: 401 })
   await expect(claim(event(a.body))).rejects.toMatchObject({ status: 401 })
   await expect(claim(event(a.body, admin))).rejects.toMatchObject({ status: 403 })
-  await expect(claim(event({ ...a.body, consent: false }, uid))).rejects.toMatchObject({
+  await expect(claim(event({ ...a.body, nickname: '   ' }, uid))).rejects.toMatchObject({
     status: 400
   })
   await expect(claim(event({ ...a.body, publicName: '異なる相手' }, uid))).rejects.toMatchObject({
@@ -358,8 +358,8 @@ it('受取者が30人を超えても本人の一覧だけを日付順に表示�
       grantId: p.id,
       partnerId: a.partner.id,
       nickname: p.nickname,
-      consentedAt: p.at,
-      consentedTo: publicName
+      claimedAt: p.at,
+      partnerPublicName: publicName
     }))
   )
   const list = async (page: number) => (await portal(event({}, '', a.jar, '?page=' + page))).json()

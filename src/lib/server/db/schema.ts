@@ -423,8 +423,8 @@ export const referralClaims = pgTable(
       .unique()
       .references(() => creditGrants.id),
     nickname: varchar('nickname', { length: 30 }).notNull(),
-    consentedTo: varchar('consented_to', { length: 100 }).notNull(),
-    consentedAt: timestamp('consented_at', { withTimezone: true, mode: 'date' }).notNull()
+    partnerPublicName: varchar('partner_public_name', { length: 100 }).notNull(),
+    claimedAt: timestamp('claimed_at', { withTimezone: true, mode: 'date' }).notNull()
   },
-  (t) => [index('referral_claims_partner_date_idx').on(t.partnerId, t.consentedAt)]
+  (t) => [index('referral_claims_partner_date_idx').on(t.partnerId, t.claimedAt)]
 )

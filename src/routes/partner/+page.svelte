@@ -114,7 +114,7 @@
             >{pending === 'load' ? '更新中…' : '更新'}</button
           >
         </div>
-        <p class="small muted">共有に同意した方のみ表示します。受取日は日本時間です。</p>
+        <p class="small muted">受取日は日本時間です。</p>
         {#if portal.recipients.length}
           <table>
             <thead

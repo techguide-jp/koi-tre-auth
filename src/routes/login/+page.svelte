@@ -114,7 +114,7 @@
 <section class="login-card card">
   {#if validReferralCode(referralCode)}
     <h1>紹介特典の受け取り</h1>
-    <p>Googleでログイン後、紹介ページに戻ります。共有内容を確認してから、特典を受け取れます。</p>
+    <p>Googleでログイン後、紹介ページに戻ります。ニックネームを入力して特典を受け取れます。</p>
   {:else if adminLogin}
     <h1>管理者アカウントでログイン</h1>
   {:else}
