@@ -5,6 +5,7 @@ import { privateJson } from '$lib/server/practice-request'
 import { listReferrals, createReferral } from '$lib/server/db/repositories/referrals'
 import { referralStatuses } from '$lib/referral'
 import {
+  referralPortalEnabled,
   referralsEnabled,
   referralInput,
   referralOperation,
@@ -27,6 +28,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
   return referralOperation(async () =>
     privateJson({
       enabled: referralsEnabled(),
+      portalEnabled: referralPortalEnabled(),
       ...(await listReferrals(days, query, status))
     })
   )

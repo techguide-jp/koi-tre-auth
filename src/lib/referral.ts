@@ -1,3 +1,5 @@
+import { PLUS_PRICE } from './billing'
+
 export const referralStatuses = ['draft', 'active', 'paused'] as const
 export type ReferralStatus = (typeof referralStatuses)[number]
 export const referralStatusLabels: Record<ReferralStatus, string> = {
@@ -50,7 +52,19 @@ export interface ReferralReport {
   totals: ReferralCounts
   daily: { date: string; counts: ReferralCounts }[]
 }
+export interface ReferralInvitation {
+  partnerId: string
+  url: string
+  expiresAt: string
+}
+export interface ReferralPortal {
+  publicName: string
+  url: string
+  recipients: { nickname: string; receivedOn: string; status: string }[]
+  more: boolean
+}
 export interface ReferralList {
+  portalEnabled?: boolean
   enabled: boolean
   partners: (ReferralPartner & { counts: ReferralCounts })[]
   report: ReferralReport
@@ -63,10 +77,14 @@ export const referralTitle = '会う日の前に、会話の予行練習。'
 export const referralDescription =
   'コイトレなら、登録なしでAIとの会話を1往復、無料で試せます。返事のあとに、会話を続けるヒントが届きます。'
 export const referralCta = '無料で会話を体験する'
-export function referralText(partner: Pick<ReferralPartner, 'publicName' | 'code'>) {
+export function referralText(partner: Pick<ReferralPartner, 'publicName' | 'code'>, offer = false) {
   return [
     partner.publicName + 'からのご案内です。',
-    referralTitle,
+    offer
+      ? '新規・既存の無料会員は、Plusが1か月無料（' +
+        PLUS_PRICE +
+        '円相当）。1アカウント1回限りです。'
+      : referralTitle,
     referralDescription,
     referralUrl(partner.code)
   ].join('\n')

@@ -63,8 +63,11 @@
         <div>
           <dt>利用権</dt>
           <dd>
-            {view.billing.subscription?.active ? 'Plus利用中' : 'Plusなし'}・人物パック {view
-              .billing.ownedCharacters.length}人
+            {view.billing.referralPlusExpiresAt
+              ? 'Plus（紹介特典）'
+              : view.billing.subscription?.active
+                ? 'Plus利用中'
+                : 'Plusなし'}・人物パック {view.billing.ownedCharacters.length}人
           </dd>
         </div>
       </dl>

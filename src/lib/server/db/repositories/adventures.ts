@@ -1,3 +1,4 @@
+import { hasPaidPracticeAccess } from '$lib/billing'
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm'
 import {
@@ -150,7 +151,7 @@ export async function getAdventureProgress(
   progress.stages = stageProgress(
     progress.progression,
     billing.ownedCharacters,
-    adminPlay || !!billing.subscription?.active
+    adminPlay || hasPaidPracticeAccess(billing)
   )
   progress.endings = valid.flatMap((row) =>
     row.storyEnding

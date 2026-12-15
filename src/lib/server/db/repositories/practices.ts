@@ -21,7 +21,7 @@ import {
   type Presentation,
   type StoryEnding
 } from '$lib/adventure'
-import { practiceCreditCost } from '$lib/billing'
+import { hasPaidPracticeAccess, practiceCreditCost } from '$lib/billing'
 import { getDb } from '../client'
 import {
   characterEndings,
@@ -194,7 +194,7 @@ export async function createPractice(
         adventure!,
         keys,
         billing.ownedCharacters,
-        adminPlay || !!billing.subscription?.active,
+        adminPlay || hasPaidPracticeAccess(billing),
         new Date(),
         progression
       )
@@ -283,7 +283,7 @@ export async function reservePracticeTurn(input: MessageInput, now = new Date())
           session.adventure,
           keys,
           billing.ownedCharacters,
-          input.adminPlay === true || !!billing.subscription?.active,
+          input.adminPlay === true || hasPaidPracticeAccess(billing),
           now,
           progression
         )

@@ -9,6 +9,7 @@
     type ReferralList,
     type ReferralPartner
   } from '$lib/referral'
+  import InvitationIssuer from '$lib/components/referrals/InvitationIssuer.svelte'
   import ReferralMetrics from '$lib/components/referrals/ReferralMetrics.svelte'
   const report = createAdminReport<ReferralList>(authenticatedFetch)
   let mounted = $state(false),
@@ -16,6 +17,10 @@
     query = $state(''),
     search = $state(''),
     status = $state('all')
+  let portalEnabled = $state(false)
+  $effect(() => {
+    if ($report.data) portalEnabled = !!$report.data.portalEnabled
+  })
   let creating = $state(false),
     message = $state(''),
     name = $state(''),
@@ -71,8 +76,9 @@
       </p>
     </div>
   </div>
+  {#if portalEnabled && $user}{#key $user.uid}<InvitationIssuer onissued={reload} />{/key}{/if}
   <section class="panel">
-    <h2>紹介元を登録する</h2>
+    <h2>運営者が紹介元を登録する</h2>
     <form onsubmit={create} class="create-form">
       <label
         >管理名<input
@@ -94,7 +100,7 @@
         >{creating ? '登録中…' : '下書きとして登録'}</button
       >
     </form>
-    <p class="ops-muted">登録後に案内文を確認し、公開できます。紹介元の会員登録は不要です。</p>
+    <p class="ops-muted">本人登録を行わずに、従来の無料体験用の紹介ページを作れます。</p>
     {#if message}<p role="alert" class="error">{message}</p>{/if}
   </section>
   <section class="panel">

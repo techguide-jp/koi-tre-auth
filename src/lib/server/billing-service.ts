@@ -70,6 +70,8 @@ export async function beginCheckout(uid: string, id: string, product: BillingPro
     if (product.kind === 'route' && state.ownedCharacters.includes(product.characterId))
       throw error(409, 'このルートパックは購入済みです。')
     if (product.kind === 'plus') {
+      if (state.referralPlusExpiresAt)
+        throw error(409, '紹介特典の終了後にPlusをお申し込みください。')
       const existing = await tx
         .select()
         .from(billingSubscriptions)
@@ -182,6 +184,8 @@ export async function beginCheckout(uid: string, id: string, product: BillingPro
           where: and(eq(billingCheckouts.id, id), eq(billingCheckouts.uid, uid))
         })
         if (!order) throw Error('Checkout reservation missing')
+        if (product.kind === 'plus' && (await readCreditState(tx, uid)).referralPlusExpiresAt)
+          throw error(409, '紹介特典の終了後にPlusをお申し込みください。')
         if (order.requestParams) return order.requestParams
         await tx.update(billingCheckouts).set({ requestParams }).where(eq(billingCheckouts.id, id))
         return requestParams

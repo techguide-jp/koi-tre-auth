@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { referralGrantPrefix } from '$lib/billing'
   import AdminTable from '$lib/components/admin/AdminTable.svelte'
   import { onMount } from 'svelte'
   import { authReady, authenticatedFetch, user } from '$lib/stores'
@@ -114,13 +115,13 @@
     </div>{/if}
   {#if $user && $report.data}{@const view = $report.data}
     <section>
-      <h2>購入枠の付与・停止履歴</h2>
+      <h2>利用枠の付与・停止履歴</h2>
       <p class="ops-muted">
-        {adminDate(view.period.from)} 〜 {adminDate(view.period.to)} に付与された記録。無料枠は含めません。
+        {adminDate(view.period.from)} 〜 {adminDate(view.period.to)} に付与された記録。毎月の無料枠は含めません。
       </p>
       {#if !view.grants.length}<section class="ops-panel">
           <p>この期間の商品に該当する付与記録はありません。</p>
-        </section>{:else}<AdminTable label="購入枠の付与履歴。横にスクロールできます">
+        </section>{:else}<AdminTable label="利用枠の付与履歴。横にスクロールできます">
           <table class="ops-wide">
             <thead
               ><tr
@@ -137,7 +138,9 @@
                     >{adminPerson(grant)}<span class="ops-sub">{grant.email || 'メール未設定'}</span
                     ></td
                   ><td
-                    >{adminCreditKind(grant.kind)}{grant.characterId
+                    >{grant.id.startsWith(referralGrantPrefix)
+                      ? 'Plus（紹介特典）'
+                      : adminCreditKind(grant.kind)}{grant.characterId
                       ? `・${adminCharacter(grant.characterId)}`
                       : ''}</td
                   ><td class="ops-number">{grant.units}</td><td

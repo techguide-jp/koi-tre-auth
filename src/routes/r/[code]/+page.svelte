@@ -6,9 +6,12 @@
   import { canMeasureReferral, trackEvent } from '$lib/analytics'
   import { referralCta, referralDescription, referralTitle, referralUrl } from '$lib/referral'
   import { SHARE_IMAGE } from '$lib/seo'
+  import PlusOffer from '$lib/components/referrals/PlusOffer.svelte'
+  import { PLUS_PRICE } from '$lib/billing'
   import ReferralWalkthrough from '$lib/components/referrals/ReferralWalkthrough.svelte'
   import type { PageProps } from './$types'
   let { data }: PageProps = $props()
+  const title = $derived(data.offer ? 'Plusが1か月無料（' + PLUS_PRICE + '円相当）' : referralTitle)
   let moving = $state('')
   let mounted = $state(false)
   let authChecked: Promise<void>
@@ -92,12 +95,12 @@
 </script>
 
 <svelte:head>
-  <title>{referralTitle} | Koi-Tre</title>
+  <title>{title} | Koi-Tre</title>
   <meta name="description" content={referralDescription} />
   <meta property="og:locale" content="ja_JP" />
   <meta property="og:site_name" content="Koi-Tre（コイトレ）" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content={referralTitle + ' | Koi-Tre'} />
+  <meta property="og:title" content={title + ' | Koi-Tre'} />
   <meta
     property="og:description"
     content={data.partner.publicName + 'からのご紹介。' + referralDescription}
@@ -134,7 +137,7 @@
 {/snippet}
 
 <div class="referral-landing">
-  <section class="hero" aria-labelledby="hero-title">
+  <section class="hero" class:has-offer={data.offer} aria-labelledby="hero-title">
     <div class="headline">
       <p class="source">
         <svg
@@ -151,21 +154,33 @@
         </svg>
         <span>{data.partner.publicName}からのご紹介</span>
       </p>
-      <h1 id="hero-title">
-        会う日の前に、<br /><span
-          >会話の<em
-            >予行練習<svg viewBox="0 0 224 16" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M1 12Q83 -6 223 12Q102 2 3 16Z" fill="#ebb16f"></path>
-              <path
-                d="M3 10Q90 -4 218 12M5 15Q102 1 209 12"
-                fill="none"
-                stroke="#e7aa61"
-                opacity=".65"
-              ></path>
-            </svg></em
-          >。</span
-        >
-      </h1>
+      {#if data.offer}
+        <h1 id="hero-title">Plusが<span>1か月無料</span></h1>
+        {#key JSON.stringify([data.partner.code, data.partner.publicName, $user?.uid])}
+          <PlusOffer
+            code={data.partner.code}
+            publicName={data.partner.publicName}
+            moving={moving}
+            follow={follow}
+          />
+        {/key}
+      {:else}
+        <h1 id="hero-title">
+          会う日の前に、<br /><span
+            >会話の<em
+              >予行練習<svg viewBox="0 0 224 16" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M1 12Q83 -6 223 12Q102 2 3 16Z" fill="#ebb16f"></path>
+                <path
+                  d="M3 10Q90 -4 218 12M5 15Q102 1 209 12"
+                  fill="none"
+                  stroke="#e7aa61"
+                  opacity=".65"
+                ></path>
+              </svg></em
+            >。</span
+          >
+        </h1>
+      {/if}
     </div>
     <img
       class="scene"
@@ -235,7 +250,7 @@
     <details>
       <summary>紹介した人に会話の内容は伝わりますか？</summary>
       <p>
-        いいえ。紹介元ごとにページの表示や体験の利用件数を集計しますが、紹介元へのレポートに会話の本文や個人別の評価は含まれません。
+        いいえ。{#if data.offer}特典を受け取った場合に限り、入力したニックネーム・受取日・特典の状態を紹介元に共有します。{/if}紹介元ごとにページの表示や体験の利用件数を集計しますが、紹介元へのレポートに会話の本文や個人別の評価は含まれません。
       </p>
     </details>
     <details>
@@ -269,6 +284,48 @@
     width: 100%;
     position: relative;
     z-index: 1;
+  }
+  .has-offer .headline {
+    align-self: center;
+  }
+  .has-offer h1 {
+    font-size: min(10.4cqi, 3.4rem);
+    letter-spacing: 0;
+  }
+  .has-offer .trial .button {
+    color: var(--accent);
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    font-size: 1rem;
+    min-height: 3rem;
+  }
+  .has-offer .trial .button:hover {
+    background: var(--accent-soft);
+  }
+  @media (min-width: 701px) {
+    .has-offer {
+      grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+      column-gap: 1.2rem;
+      padding-bottom: 2rem;
+    }
+    .has-offer .headline {
+      grid-area: 1 / 1 / 4 / 2;
+    }
+    .has-offer .scene {
+      grid-area: 1 / 2 / 2 / 3;
+      align-self: end;
+    }
+    .has-offer .lead,
+    .has-offer .trial {
+      justify-self: center;
+      text-align: center;
+    }
+    .has-offer .lead {
+      margin: 0.6rem auto 1rem;
+    }
+    .has-offer .trial {
+      max-width: 24rem;
+    }
   }
   .source {
     display: flex;

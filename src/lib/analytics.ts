@@ -14,11 +14,16 @@ let sessionRevision = 0
 let sessionTask: Promise<void> | undefined
 let state: 'pending' | 'collecting' | 'excluded' = 'pending'
 let collectionEnabled = false
-let adminPage = typeof location !== 'undefined' && isAdminPage(location.pathname)
+let privatePage = typeof location !== 'undefined' && isPrivatePage(location.pathname)
 let pendingEvents: [string, Record<string, string | number> | undefined][] = []
 
-function isAdminPage(path: string) {
-  return path === '/admin' || path.startsWith('/admin/')
+function isPrivatePage(path: string) {
+  return (
+    path === '/admin' ||
+    path.startsWith('/admin/') ||
+    path === '/partner' ||
+    path.startsWith('/partner/')
+  )
 }
 
 export async function canMeasureReferral() {
@@ -30,7 +35,7 @@ export async function canMeasureReferral() {
     import.meta.env.VITE_PROJECT_ID?.startsWith('demo-') === true
   return (
     state === 'collecting' &&
-    !adminPage &&
+    !privatePage &&
     !isAnalyticsBrowserExcluded() &&
     (collectionEnabled || localFixture)
   )
@@ -50,7 +55,7 @@ export function configureAnalyticsSession(uid: string | null, isInternal: () => 
       if (revision !== sessionRevision) return
       if (internal) excludeAnalyticsBrowser()
       state = internal ? 'excluded' : 'collecting'
-      collectionEnabled = setBrowserAnalyticsEnabled(!internal && !adminPage)
+      collectionEnabled = setBrowserAnalyticsEnabled(!internal && !privatePage)
       await setAnalyticsUser(internal ? null : uid)
       if (revision !== sessionRevision) return
       const events = pendingEvents
@@ -68,7 +73,7 @@ export function configureAnalyticsSession(uid: string | null, isInternal: () => 
 }
 
 export function trackEvent(eventName: string, params?: Record<string, string | number>) {
-  if (adminPage || state === 'excluded') return
+  if (privatePage || state === 'excluded') return
   if (state === 'pending') {
     if (pendingEvents.length < 20) pendingEvents.push([eventName, params])
     return
@@ -85,7 +90,7 @@ function pageUrl(value: string, includeCampaign = false) {
   if (!value) return ''
   try {
     const url = new URL(value, window.location.origin)
-    if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return ''
+    if (isPrivatePage(url.pathname)) return ''
     const campaign = includeCampaign ? readPromotionQuery(url.searchParams) : ''
     return `${url.origin}${url.pathname}${campaign ? `?${campaign}` : ''}`
   } catch {
@@ -94,10 +99,10 @@ function pageUrl(value: string, includeCampaign = false) {
 }
 
 export function trackPageView(url: URL, referrer: string) {
-  adminPage = isAdminPage(url.pathname)
-  if (state === 'collecting') collectionEnabled = setBrowserAnalyticsEnabled(!adminPage)
-  // 管理者の閲覧を利用者の回遊へ混ぜず、管理ページの情報も計測へ渡さない。
-  if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return
+  privatePage = isPrivatePage(url.pathname)
+  if (state === 'collecting') collectionEnabled = setBrowserAnalyticsEnabled(!privatePage)
+  // 運営者と紹介元の専用画面は計測対象から外し、登録リンクも送信しない。
+  if (isPrivatePage(url.pathname)) return
   trackEvent('page_view', {
     page_location: pageUrl(url.href, true),
     page_path: url.pathname,
@@ -126,7 +131,7 @@ export function trackSignup(method: string) {
 }
 
 export async function getAnalyticsContext() {
-  if (!analytics || !collectionEnabled || state !== 'collecting' || adminPage) return null
+  if (!analytics || !collectionEnabled || state !== 'collecting' || privatePage) return null
   const revision = sessionRevision
 
   const timers: ReturnType<typeof setTimeout>[] = []

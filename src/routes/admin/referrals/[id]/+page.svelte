@@ -13,10 +13,13 @@
     type ReferralReport,
     type ReferralStatus
   } from '$lib/referral'
+  import InvitationIssuer from '$lib/components/referrals/InvitationIssuer.svelte'
+  import { PLUS_CREDITS, PLUS_PRICE } from '$lib/billing'
   import CopyButton from '$lib/components/CopyButton.svelte'
   import ReferralMetrics from '$lib/components/referrals/ReferralMetrics.svelte'
   type Detail = {
     enabled: boolean
+    registration: { registered: boolean; expiresAt: string | null } | null
     partner: ReferralPartner
     report: ReferralReport
     audits: { action: string; revision: number; createdAt: string }[]
@@ -140,6 +143,17 @@
     {#if !$report.data.enabled}<p class="notice">
         紹介機能全体が停止中です。公開中の紹介元も、現在は紹介ページを利用できません。
       </p>{/if}
+    {#if $report.data.registration?.registered}
+      <p class="notice">
+        本人登録済みです。公開中の紹介ページから、対象の方がPlusの紹介特典を受け取れます。
+      </p>
+    {:else if $report.data.registration && draft.status !== 'paused'}
+      {#key draft.id}<InvitationIssuer
+          id={draft.id}
+          expiresAt={$report.data.registration.expiresAt}
+          disabled={!!pending}
+        />{/key}
+    {/if}
     <div class="columns">
       <section class="panel">
         <div class="section-heading">
@@ -203,7 +217,10 @@
       <section class="panel preview">
         <p class="eyebrow">案内ページの内容</p>
         <p class="public-name">{draft.publicName || '紹介元の公開名'}からのご紹介</p>
-        <h2>{referralTitle}</h2>
+        <h2>{$report.data.registration?.registered ? 'Plusが1か月無料' : referralTitle}</h2>
+        {#if $report.data.registration?.registered}<p>
+            {PLUS_PRICE}円相当・共通{PLUS_CREDITS}枠。無料会員につき1回限り。
+          </p>{/if}
         <img src="/images/cafe-conversation.jpg" alt="" width="1448" height="1086" />
         {#if draft.message}<p class="public-message">{draft.message}</p>{/if}
         <div class="preview-cta">{referralCta}</div>
@@ -213,11 +230,11 @@
       </section>
     </div>
     <section class="panel">
-      <h2>協業先へ渡すもの</h2>
+      <h2>紹介を受ける方への配布用URL・QR</h2>
       <p class="ops-muted">
-        専用ページは「公開中」のときに利用できます。リンクやQRの取得は訪問件数に含まれません。
+        「公開中」のときに利用できます。このURLから紹介元の登録や管理はできません。
       </p>
-      <label>専用URL<input value={referralUrl(draft.code)} readonly /></label><CopyButton
+      <label>配布用の紹介URL<input value={referralUrl(draft.code)} readonly /></label><CopyButton
         text={referralUrl(draft.code)}
         label="紹介リンクをコピー"
       />
@@ -232,13 +249,15 @@
           >{/if}
       </div>
       <label
-        >紹介文<textarea value={referralText($report.data.partner)} rows="5" readonly
+        >紹介文<textarea
+          value={referralText($report.data.partner, $report.data.registration?.registered)}
+          rows="5"
+          readonly
         ></textarea></label
-      ><CopyButton text={referralText($report.data.partner)} label="紹介文をコピー" /><a
-        href="/share"
-        target="_blank"
-        rel="noopener">共通の紹介画像・A4案内を見る ↗</a
-      >
+      ><CopyButton
+        text={referralText($report.data.partner, $report.data.registration?.registered)}
+        label="紹介文をコピー"
+      /><a href="/share" target="_blank" rel="noopener">共通の紹介画像・A4案内を見る ↗</a>
     </section>
     <section class="panel">
       <div class="section-heading">
@@ -262,7 +281,11 @@
             {new Date(audit.createdAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} · {audit.action ===
             'created'
               ? '登録'
-              : (referralStatusLabels[audit.action as ReferralStatus] ?? '更新')} · 版{audit.revision}
+              : audit.action === 'invited'
+                ? '登録用URLを発行'
+                : audit.action === 'verified'
+                  ? '本人登録・公開'
+                  : (referralStatusLabels[audit.action as ReferralStatus] ?? '更新')} · 版{audit.revision}
           </li>{/each}
       </ul>
     </details>
