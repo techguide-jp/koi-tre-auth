@@ -17,6 +17,7 @@ import { generatePracticeReply } from './dify-practice'
 import type { Adventure } from '$lib/adventure'
 import { assessedFeedback } from './fixtures/progression-assessment'
 import { settleProgression } from './db/repositories/progression'
+import { saveJourney } from './db/repositories/story-journey'
 import { eq } from 'drizzle-orm'
 let client: PGlite
 let db: ReturnType<typeof drizzle<typeof schema>>
@@ -96,6 +97,44 @@ async function complete(input = adventure) {
   return { id, last: last! }
 }
 describe('物語の進行・報酬・再送', () => {
+  it('誘いを本人だけに保存し、競合や二重開始を防ぎ、選び直しても記録・残枠を保つ', async () => {
+    const first = { ...adventure, turns: 3 as const, journey: true as const }
+    await complete(first)
+    const second = { ...first, episodeId: 'aoi-2' }
+    const defer = { action: 'defer' as const, characterId: 'aoi' as const, episodeId: 'aoi-2' }
+    expect(await saveJourney(uid, 0, defer)).toMatchObject({ revision: 1 })
+    expect(await saveJourney(uid, 0, { ...defer, action: 'restore' })).toBeNull()
+    expect(await createPractice(uid, randomUUID(), 'adventure', null, second)).toBe('changed')
+    expect((await getAdventureProgress('other')).journey?.deferred).toEqual([])
+    expect(await saveJourney(uid, 1, { ...defer, action: 'restore' })).toMatchObject({
+      revision: 2
+    })
+    const id = await create(second)
+    expect((await getAdventureProgress(uid)).activeJourneys?.[0].practiceId).toBe(id)
+    expect(await createPractice(uid, id, 'adventure', null, second)).toBe(true)
+    expect(await createPractice(uid, randomUUID(), 'adventure', null, second)).toBe('changed')
+    expect(await saveJourney(uid, 2, defer)).toBeNull()
+    for (let i = 0; i < 3; i++) await submitPracticeMessage(message(id, i), null)
+    await complete({ ...first, episodeId: 'aoi-3' })
+    const choose = { action: 'choose' as const, characterId: 'aoi' as const }
+    expect(await saveJourney(uid, 2, choose)).toBeNull()
+    await complete({ ...first, characterId: 'yu', episodeId: 'yu-1' })
+    expect(await saveJourney(uid, 2, choose)).toMatchObject({ partner: 'aoi', revision: 3 })
+    const other = { ...first, characterId: 'yu' as const, episodeId: 'yu-2' }
+    expect(await createPractice(uid, randomUUID(), 'adventure', null, other)).toBe('changed')
+    expect(
+      await createPractice(uid, randomUUID(), 'adventure', null, { ...other, journey: undefined })
+    ).toBe(true)
+    expect(
+      await createPractice(uid, randomUUID(), 'adventure', null, { ...first, episodeId: 'aoi-4' })
+    ).toBe('purchase')
+    expect(await saveJourney(uid, 3, { action: 'reconsider' })).toMatchObject({
+      partner: null,
+      revision: 4
+    })
+    expect((await getAdventureProgress(uid)).progression?.clearedEpisodes).toHaveLength(4)
+    expect((await getPracticeOverview(uid)).remaining).toBe(6)
+  })
   it('6回目で完了・70XPと2枠を確定し、再送と再読込でも報酬・利用枠を増やさない', async () => {
     const id = await create()
     for (let i = 0; i < 5; i++) await submitPracticeMessage(message(id, i), null)

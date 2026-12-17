@@ -67,6 +67,28 @@ it.each([
   }
 )
 
+it('初対面の途中は人物に合わせて問いかけを許し、利用者の意思を優先する', async () => {
+  vi.stubEnv('DIFY_PRACTICE_API_KEY', 'local-test-key')
+  const fetch = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      data: { status: 'succeeded', outputs: { result: { reply: 'いいね！' } } }
+    })
+  })
+  vi.stubGlobal('fetch', fetch)
+  await generatePracticeReply({
+    id: 'test',
+    sceneId: 'adventure',
+    adventure: { version: 1, characterId: 'sota', episodeId: 'sota-1', turns: 3 },
+    turns: [],
+    text: '好きです。'
+  })
+  const scene = JSON.parse(JSON.parse(fetch.mock.calls[0][1].body).inputs.scene)
+  expect(scene.coaching.replyStyle).toBe('share_or_follow_up')
+  expect(scene.coaching.replyGuidance).toContain('好奇心')
+  expect(scene.coaching.replyGuidance).toContain('終了の意思')
+})
+
 describe('会話相手の呼び名', () => {
   it.each(['male', 'female'] as const)(
     '選んだ%sの相手をユーザーの性別と分けてDifyへ渡す',

@@ -10,6 +10,7 @@ export function guestAdventure(value: unknown): Adventure | null {
   return adventure &&
     adventure.turns === 3 &&
     adventure.episodeId === `${adventure.characterId}-1` &&
+    !adventure.journey &&
     !adventure.revisit
     ? adventure
     : null

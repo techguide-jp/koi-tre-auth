@@ -20,6 +20,7 @@ import {
   practiceEvaluations,
   users
 } from '../schema'
+import { readJourney, activeJourneys } from './story-journey'
 import { readCreditState } from './credits'
 import type { MessageInput } from './practices'
 import { TRIAL_XP } from '$lib/guest-practice'
@@ -30,7 +31,7 @@ export async function getAdventureProgress(
   adminPlay = false
 ): Promise<AdventureProgress> {
   const db = getDb()
-  const [completed, favorites, billing, chosenEndings] = await Promise.all([
+  const [completed, favorites, billing, chosenEndings, journey, active] = await Promise.all([
     db
       .select({
         id: practices.id,
@@ -84,9 +85,13 @@ export async function getAdventureProgress(
       )
       .orderBy(desc(practices.updatedAt)),
     readCreditState(db, uid),
-    db.select().from(characterEndings).where(eq(characterEndings.uid, uid))
+    db.select().from(characterEndings).where(eq(characterEndings.uid, uid)),
+    readJourney(db, uid),
+    activeJourneys(db, uid)
   ])
   const progress = emptyAdventureProgress()
+  progress.journey = journey
+  progress.activeJourneys = active
   progress.progression = await readProgression(db, uid)
   const valid = completed.filter(
     (row) =>

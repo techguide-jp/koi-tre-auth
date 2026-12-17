@@ -21,6 +21,7 @@ import {
   releasePracticeTurn,
   finishPracticeTurn
 } from './db/repositories/practices'
+import { saveJourney } from './db/repositories/story-journey'
 import { getAdventureProgress, selectStoryEnding } from './db/repositories/adventures'
 import { submitPracticeMessage } from './practice-service'
 import { episodeById, type Adventure } from '$lib/adventure'
@@ -1009,6 +1010,49 @@ describe('枠の消費とパート別再練習', () => {
         revisit: true
       })
     ).toBe('locked')
+  })
+  it('二人と交流してから一人に気持ちを伝え、その人の結末だけを日常・すれ違いの練習に引き継ぐ', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+    await seedStory('aoi', 11)
+    await seedStory('yu', 3)
+    await handleStripeEvent(event('invoice.paid', invoice))
+    const confession = { ...adventure('aoi-12', 3), journey: true as const }
+    expect(await createPractice(uid, randomUUID(), 'adventure', null, confession)).toBe('changed')
+    expect(await saveJourney(uid, 0, { action: 'choose', characterId: 'aoi' })).toMatchObject({
+      partner: 'aoi'
+    })
+    const id = randomUUID()
+    expect(await createPractice(uid, id, 'adventure', null, confession)).toBe(true)
+    for (let i = 0; i < 3; i++) await submitPracticeMessage(input(id, i), null)
+    const progress = await getAdventureProgress(uid)
+    expect(progress.endings).toContainEqual({
+      characterId: 'aoi',
+      selected: true,
+      practiceId: id,
+      kind: 'lovers'
+    })
+    const daily = randomUUID()
+    expect(
+      await createPractice(uid, daily, 'adventure', null, {
+        ...adventure('daily-honesty', 3),
+        journey: true
+      })
+    ).toBe(true)
+    expect((await getPractice(uid, daily))?.storyContext?.relationship).toContain(
+      '交際を始めた二人'
+    )
+    expect(await saveJourney(uid, 1, { action: 'reconsider' })).toMatchObject({ partner: null })
+    expect(await saveJourney(uid, 2, { action: 'choose', characterId: 'yu' })).toMatchObject({
+      partner: 'yu'
+    })
+    expect(
+      await createPractice(uid, randomUUID(), 'adventure', null, {
+        ...adventure('daily-plan', 3),
+        journey: true
+      })
+    ).toBe('changed')
+    expect((await getAdventureProgress(uid)).endings).toEqual(progress.endings)
   })
   it('日常交流はPlusと本編の結末を要求し、選択した別エンドを次の交流へ引き継ぐ', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })

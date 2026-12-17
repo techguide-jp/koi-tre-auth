@@ -7,6 +7,7 @@ import { practiceEvaluations, users } from './db/schema'
 import { getPractice } from './db/repositories/practices'
 import {
   clearEligibleStages,
+  saveInitialEnding,
   settleEvaluation,
   settleProgression
 } from './db/repositories/progression'
@@ -81,6 +82,8 @@ export async function reassessPractice(uid: string, id: string) {
         rubric: { version: 3, profile: coaching.id }
       })
       await clearEligibleStages(tx, uid)
+      if (session.storyEnding && session.adventure?.journey)
+        await saveInitialEnding(tx, uid, id, session.adventure)
     }
     await tx
       .update(practiceEvaluations)

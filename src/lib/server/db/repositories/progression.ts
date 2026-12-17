@@ -1,5 +1,11 @@
 import { and, asc, eq, isNotNull } from 'drizzle-orm'
-import { characters, episodeById, episodeKey, normalizeAdventure } from '$lib/adventure'
+import {
+  characters,
+  episodeById,
+  episodeKey,
+  normalizeAdventure,
+  type Adventure
+} from '$lib/adventure'
 import {
   affinityLabel,
   applyRelationship,
@@ -11,6 +17,7 @@ import {
 } from '$lib/adventure-progression'
 import type { PracticeAssessment } from '$lib/practice'
 import {
+  characterEndings,
   characterRelationships,
   episodeAchievements,
   practiceEvaluations,
@@ -194,6 +201,27 @@ export async function settleEvaluation(
       set: { result, settledAt: now, pendingToken: null, pendingUntil: null }
     })
   return result
+}
+
+// 再評価で初めて第12話に合格した場合も、手動で選んだ結末を上書きせず日常へ引き継ぐ。
+export async function saveInitialEnding(
+  db: CreditDb,
+  uid: string,
+  practiceId: string,
+  adventure: Adventure
+) {
+  const { characterId, episodeId } = adventure
+  if (adventure.revisit || episodeById(episodeId)?.chapter !== 12) return
+  const evaluation = await db.query.practiceEvaluations.findFirst({
+    where: and(eq(practiceEvaluations.uid, uid), eq(practiceEvaluations.practiceId, practiceId))
+  })
+  if (evaluation?.result.status !== 'passed') return
+  const progression = await readProgression(db, uid)
+  if (!progression.clearedEpisodes.includes(episodeKey(characterId, episodeId))) return
+  await db
+    .insert(characterEndings)
+    .values({ id: `${uid}:${characterId}`, uid, characterId, practiceId })
+    .onConflictDoNothing()
 }
 
 export async function clearEligibleStages(db: CreditDb, uid: string, now = new Date()) {

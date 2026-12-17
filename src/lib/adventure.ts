@@ -1,5 +1,6 @@
 import { characters, episodes, missions, type CharacterId } from './adventure-catalog'
 import type { PracticeEvidence, PracticeScene } from './practice'
+import { storyLetter } from './story-letters'
 import { dailyEpisodes, eventEpisode, eventPublished } from './adventure-life'
 import type { BillingOverview } from './billing'
 import type { ProgressionView } from './adventure-progression'
@@ -26,6 +27,7 @@ export interface Adventure {
   characterId: CharacterId
   episodeId: string
   turns: 3 | 6
+  journey?: true
   revisit?: true
   /** 体験としてサーバーが保存した会話。通常の開始リクエストでは採用しない。 */
   trial?: true
@@ -48,6 +50,13 @@ export interface Rehearsal {
   policyContext?: import('./knowledge-policy').KnowledgeTrace
 }
 export interface AdventureProgress {
+  journey?: import('./story-journey').Journey
+  activeJourneys?: {
+    characterId: CharacterId
+    episodeId: string
+    practiceId: string
+    turns: 3 | 6
+  }[]
   progression?: ProgressionView
   stages?: StageProgress[]
   xp: number
@@ -165,6 +174,7 @@ export function normalizeAdventure(value: unknown): Adventure | null {
     characterId: character.id,
     episodeId: episode.id,
     turns: input.turns as 3 | 6,
+    ...(input.journey === true ? { journey: true as const } : {}),
     ...(input.revisit === true ? { revisit: true as const } : {})
   }
 }
@@ -275,6 +285,7 @@ export function resolveAdventure(
   if (!normalized) return undefined
   const character = characterById(normalized.characterId)!,
     episode = episodeById(normalized.episodeId)!
+  const letter = normalized.journey ? storyLetter(character.id, episode.chapter) : undefined
   return {
     id: 'adventure',
     title: episode.title,
@@ -284,7 +295,9 @@ export function resolveAdventure(
     goal: missions[episode.missionId].label,
     opener: episode.opener,
     hint: '気の利いた言葉でなくても大丈夫。今の気持ちを、あなたの言葉で。',
-    situation: episode.setting,
+    situation: letter
+      ? `会う前に${character.name}から届いた言葉「${letter}」。${episode.setting}`
+      : episode.setting,
     coachingProfile: episode.coachingProfile,
     character: {
       id: character.id,

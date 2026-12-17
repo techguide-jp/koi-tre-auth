@@ -4,6 +4,7 @@
   import { characterById } from '$lib/adventure'
   import CharacterPortrait from './CharacterPortrait.svelte'
   import ListenToCharacter from './ListenToCharacter.svelte'
+  import ReplyComparison from '../ReplyComparison.svelte'
   import PracticeRewardSummary from './PracticeRewardSummary.svelte'
   import RelationshipMeter from './RelationshipMeter.svelte'
   export let session: PracticeSession
@@ -74,11 +75,12 @@
           ? 'ログイン後も、このクリア判定を引き継げます。'
           : '振り返りをヒントに、ログイン後も練習できます。'}
       </p>{/if}
+    <ReplyComparison analysis={reply?.feedback?.analysis} />
     {#if guest}
       <a
         class="button primary"
         href={signedIn ? `/practice/${session.id}?guest=1` : guestLoginUrl(session.id, trial)}
-        >{signedIn ? '体験の記録を保存する' : 'Googleでログインして記録を保存'} →</a
+        >{signedIn ? '体験の記録を保存する' : 'Googleでログインして保存'} →</a
       >
       <p class="small muted">
         {trial
@@ -138,6 +140,13 @@
     .guest-result {
       grid-template-columns: 1fr;
       padding: 20px;
+    }
+    .result-actions .button {
+      width: 100%;
+      padding-inline: 10px;
+      text-align: center;
+      text-wrap: balance;
+      font-size: var(--text-sm);
     }
     .portrait {
       width: 120px;

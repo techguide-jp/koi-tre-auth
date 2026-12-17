@@ -6,6 +6,7 @@
   export let name: string
   export let value: number
   export let required = 0
+  export let compact = false
   export let previous: number | null = null
   export let animate = false
   export let preview = false
@@ -96,9 +97,9 @@
   }
 </script>
 
-<div class="relationship" class:celebrating={celebrating}>
+<div class="relationship" class:compact={compact} class:celebrating={celebrating}>
   <div class="heading">
-    <span>{name}との好感度</span>
+    <span>{compact ? '好感度' : name + 'との好感度'}</span>
     {#if preview}<span class="preview-label">体験演出</span>
     {:else}<strong>{Math.round($displayed)}<small> / 100</small></strong>{/if}
   </div>
@@ -349,5 +350,35 @@
     .gain {
       animation: none;
     }
+  }
+  .relationship.compact {
+    padding: 4px 0 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+  }
+  .compact .heart-meter {
+    gap: 4px;
+    max-width: 155px;
+    margin: 6px 0;
+  }
+  .compact .heading {
+    gap: 4px;
+    flex-wrap: wrap;
+    font-size: var(--text-sm);
+  }
+  .compact .heading strong {
+    font-size: var(--text-base);
+  }
+  .compact .relationship-caption {
+    margin: 0;
+  }
+  .compact .relationship-label {
+    font-size: var(--text-sm);
+    padding: 0;
+    background: none;
+  }
+  .compact .scale {
+    display: none;
   }
 </style>

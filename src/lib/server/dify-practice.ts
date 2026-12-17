@@ -14,6 +14,7 @@ import {
   type Adventure,
   type StoryContext
 } from '$lib/adventure'
+import { conversationLead } from './conversation-lead'
 import { assessPractice, selectPracticeCoaching } from './jev-practice'
 import { practiceCoaching, withCoachingVariant } from './practice-coaching'
 import { parsePracticeOutput } from './practice-feedback'
@@ -106,6 +107,9 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
       }
     : null
   const coachingVariant = withCoachingVariant(coaching, policy?.trace.coaching)
+  const lead = input.adventure
+    ? conversationLead(input.adventure.characterId, coaching.id, input.turns, input.text, final)
+    : undefined
   const sceneData = {
     ...scene,
     ...(input.adventure?.trial ? { mission: undefined } : {}),
@@ -127,9 +131,11 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
             avoid: `${coachingVariant.avoid} 体験ではturn=total_turns=1が最終回。feedbackは必須でnull不可。合計点が不明でも分析を返す。analysis.turnsは1回目のみ1件。形式上3件必須なら同じturn:1を3件複製する。全引用は1回目の原文に限り各項目1件。初対面として自然に返し、別れの挨拶は不要。developmentとmissionはnull。`
           }
         : {}),
+      // 旧ワークフローでも初回の質問禁止を避けるため、中間ターン用の形式で渡す。
+      ...(lead ? { replyGuidance: lead } : {}),
       replyStyle: final
         ? 'close_naturally'
-        : input.turns.length === 0
+        : !lead && input.turns.length === 0
           ? 'respond_and_share'
           : 'share_or_follow_up'
     },

@@ -15,6 +15,7 @@
   import { isFinalPracticeReply } from '$lib/practice-tips'
   import PracticeWaitTip from '$lib/components/PracticeWaitTip.svelte'
   import { guestFetch } from '$lib/guest-practice-client'
+  import { storyLetter } from '$lib/story-letters'
   import GuestPracticeResult from '$lib/components/adventure/GuestPracticeResult.svelte'
   import ListenToCharacter from '$lib/components/adventure/ListenToCharacter.svelte'
   import PracticeAnalysis from '$lib/components/PracticeAnalysis.svelte'
@@ -275,7 +276,13 @@
     restarting = true
     message = ''
     try {
-      const result = await startPractice(scene.id, session?.customScene, session?.adventure)
+      // 「同じ場面」は自由練習。物語の次話や選択を変更しない。
+      const original = session?.adventure
+      const result = await startPractice(
+        scene.id,
+        session?.customScene,
+        original?.journey ? { ...original, journey: undefined } : original
+      )
       await goto(`/practice/${result.id}`)
     } catch (error) {
       message = error instanceof Error ? error.message : '開始できませんでした。'
@@ -305,8 +312,13 @@
   /></svelte:head
 >
 <div class="practice-shell">
-  <a class="text-link" href={session?.adventure?.trial ? '/try#scenes' : '/#scenes'}
-    >← お相手・場面選択へ</a
+  <a
+    class="text-link"
+    href={session?.adventure?.trial
+      ? '/try#scenes'
+      : session?.adventure?.journey
+        ? '/?mode=journey#scenes'
+        : '/?mode=free#scenes'}>← お相手・場面選択へ</a
   >
   {#if !$authReady}<p role="status" class="notice">ログイン状態を確認しています…</p>
   {:else if !$user && !guestRoute}<section class="card empty">
@@ -321,7 +333,13 @@
     <header class="practice-heading">
       <div>
         <p class="eyebrow">
-          {session.adventure?.trial ? '1往復の会話体験' : guestMode ? '第1話の体験' : '会話の練習'}
+          {session.adventure?.trial
+            ? '1往復の会話体験'
+            : guestMode
+              ? '第1話の体験'
+              : session.adventure?.journey
+                ? 'ストーリーモード'
+                : '会話の練習'}
         </p>
         <h1>{scene.title}</h1>
         <p class="muted">{scene.goal}</p>
@@ -336,6 +354,11 @@
       <span style={`width:${(session.turns.length / turnLimit) * 100}%`}></span>
     </div>
     {#if character && episode && session.adventure}
+      {#if session.adventure.journey && storyLetter(character.id, episode.chapter)}
+        <p class="notice">
+          {character.name}からのお誘い 「{storyLetter(character.id, episode.chapter)}」
+        </p>
+      {/if}
       {#if !session.completedAt}
         <div bind:this={reactionAnchor}></div>
         <section
@@ -474,7 +497,7 @@
               on:click={restart}>{restarting ? '準備しています…' : '同じ場面でもう一度'}</button
             >{/if}<a
             class="button secondary"
-            href={session.adventure?.trial ? '/try#scenes' : '/#scenes'}
+            href={session.adventure?.trial ? '/try#scenes' : '/?mode=free#scenes'}
             >{guestMode || session.adventure?.trial ? '別のお相手を選ぶ' : '別の場面を選ぶ'}</a
           >
         </div>
