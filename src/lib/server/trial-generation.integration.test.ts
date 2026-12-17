@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { generatePracticeReply, type GeneratePracticeInput } from './dify-practice'
+import { defaultKnowledgeContent, contentHash } from './knowledge-content'
+import {
+  generatePracticeReply,
+  parsePracticeOutput,
+  type GeneratePracticeInput
+} from './dify-practice'
 import { assessedFeedback } from './fixtures/progression-assessment'
 import { exampleJevResponse } from './fixtures/practice-analysis'
 
@@ -57,6 +62,72 @@ it('1往復は分析がちょうど1件。通常スキーマと単体の定義�
       'source: ' + node + '\n        sourceHandle: source\n        target: merge'
     )
   expect(dsl).toMatch(/title: 1往復体験\n[^]*?max_tokens: 1800/)
+})
+
+it('改善点が0件で要約が空でも、体験の分析と評価の照合を保ったまま一度で返せる', async () => {
+  vi.stubEnv('TYPESAFE_API_KEY', 'jev-test')
+  const content = defaultKnowledgeContent()
+  content.feedbackReview = 'transcript-v1'
+  const feedback = assessedFeedback(input.text)
+  feedback.improvement = '  '
+  const fallback = '今回の会話では、優先して直す点は見つかりませんでした。'
+  const calls: string[] = []
+  const fetch = vi.fn(async (url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body))
+    if (!url.includes('typesafe.ai')) {
+      calls.push('generate')
+      return {
+        ok: true,
+        json: async () => ({
+          data: {
+            status: 'succeeded',
+            outputs: {
+              policy_hash: body.inputs.policy_hash,
+              result: { reply: 'そうだね。', feedback }
+            }
+          }
+        })
+      }
+    }
+    if (!body.questions.overview) return { ok: true, json: async () => exampleJevResponse() }
+    calls.push(body.state.feedback.overview.legacy.improvement)
+    const confirmed = {
+      type: 'choice',
+      choice: 'grounded',
+      probabilities: { grounded: 0.95, misread: 0.05 }
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        answers: Object.fromEntries(Object.keys(body.questions).map((k) => [k, confirmed]))
+      })
+    }
+  })
+  vi.stubGlobal('fetch', fetch)
+  const result = await generatePracticeReply({
+    ...input,
+    policyOverride: { content, contentHash: contentHash(content) }
+  })
+  expect(calls).toEqual(['generate', fallback])
+  expect(result.feedback?.improvement).toBe(fallback)
+  expect(result.feedback?.analysis?.improvements).toEqual([])
+  expect(JSON.parse(logs[0]).retry).toBeNull()
+})
+
+it('要約が空でも分析の欠落や矛盾、不正な引用は許容しない', () => {
+  const feedback = assessedFeedback(input.text)
+  const parse = () => parsePracticeOutput({ reply: 'そうだね。', feedback }, [input.text], true)
+  feedback.strength = ''
+  expect(parse().feedback?.strength).toContain('よかった点を確認できませんでした')
+  feedback.analysis!.strengths = [
+    { title: '共感', observation: '共感を示している', evidence: [{ turn: 1, quote: input.text }] }
+  ]
+  expect(parse).toThrow()
+  feedback.analysis!.strengths = []
+  feedback.analysis!.turns[0].quote = '会話にない発言'
+  expect(parse).toThrow('quote')
+  delete feedback.analysis
+  expect(parse).toThrow()
 })
 
 it('補助評価を待たずに生成を開始し、評価は実データのみ保存する', async () => {
