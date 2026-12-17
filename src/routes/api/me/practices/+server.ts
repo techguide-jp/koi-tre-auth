@@ -68,6 +68,8 @@ export const POST: RequestHandler = async (event) => {
     adminPlay,
     await currentReferral(event)
   )
+  if (created === 'changed')
+    throw error(409, '物語の進行が変わりました。ホームを更新して、続きからお楽しみください。')
   if (created === 'locked') throw error(403, '前のエピソードの合格点を満たすと、この話が開きます。')
   if (created === 'affinity')
     throw error(403, 'この話の必要好感度に届いていません。解放済みの場面で会話を重ねましょう。')

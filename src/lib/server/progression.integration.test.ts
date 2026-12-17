@@ -369,6 +369,34 @@ describe('クリアと好感度の永続化・権限', () => {
     })
     expect((await readProgression(db as unknown as CreditDb, uid)).relationships[0].earned).toBe(0)
   })
+  it('ストーリーモードの告白が再評価で初めて合格した場合、保留の結末を日常に引き継ぐ', async () => {
+    for (let n = 1; n <= 11; n++) await completed('aoi-' + n, 23, 5)
+    const id = await completed('aoi-12', 23, 5)
+    await db
+      .update(schema.practices)
+      .set({
+        adventure: { version: 1, characterId: 'aoi', episodeId: 'aoi-12', turns: 3, journey: true },
+        storyEnding: {
+          kind: 'slow',
+          reason: 'もう少し時間をかける',
+          evidence: [{ turn: 1, quote: '今日は少し休みたいです。' }]
+        }
+      })
+      .where(eq(schema.practices.id, id))
+    await db
+      .update(schema.practiceTurns)
+      .set({ feedback: null })
+      .where(eq(schema.practiceTurns.practiceId, id))
+    await settle()
+    expect((await getPractice(uid, id))?.evaluation?.status).toBe('pending')
+    await reassessPractice(uid, id)
+    expect((await getAdventureProgress(uid)).endings).toContainEqual({
+      kind: 'slow',
+      characterId: 'aoi',
+      practiceId: id,
+      selected: true
+    })
+  })
   it('部分評価の再評価でも0点・不合格・好感度の増減にせず、保存済みの記録を保つ', async () => {
     const id = await completed('aoi-12', 20, 4, 6)
     await db

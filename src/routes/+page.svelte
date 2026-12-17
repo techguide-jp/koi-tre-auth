@@ -23,6 +23,8 @@
   let progress: AdventureProgress | null = null
   let pendingScene: SceneId | null = null
   let loading = false
+  let journeyBusy = false
+  let journeyError = ''
   let message = ''
   $: adminPlay = progress?.billing?.adminPlay === true || overview?.billing?.adminPlay === true
   $: customRemaining = progress?.billing
@@ -35,6 +37,7 @@
         data.practiceEnabled &&
         $user &&
         !loading &&
+        !journeyBusy &&
         !pendingScene &&
         document.visibilityState === 'visible'
       )
@@ -50,10 +53,17 @@
   })
   $: if (mounted && data.practiceEnabled && $user && $user.uid !== loadedUid) {
     loadedUid = $user.uid
+    // 別の会員の選択や更新番号を引き継がない。
+    overview = null
+    progress = null
+    journeyBusy = false
+    journeyError = ''
     void loadOverview()
   }
   $: if (!$user) {
     loadedUid = ''
+    journeyBusy = false
+    journeyError = ''
     overview = null
     progress = null
   }
@@ -71,7 +81,8 @@
       )
       if ($user?.uid === uid) {
         overview = nextOverview
-        progress = nextProgress
+        if ((nextProgress.journey?.revision ?? 0) >= (progress?.journey?.revision ?? 0))
+          progress = nextProgress
       }
     } catch (error) {
       if ($user?.uid === uid)
@@ -98,6 +109,7 @@
       await goto(`/login?scene=${sceneId}`)
       return
     }
+    journeyError = ''
     pendingScene = sceneId
     message = ''
     try {
@@ -106,7 +118,9 @@
         : await startPractice(sceneId, customScene, adventure)
       await goto(guest ? guestPracticeUrl(session.id) : `/practice/${session.id}`)
     } catch (error) {
-      message = error instanceof Error ? error.message : '練習を開始できませんでした。'
+      const problem = error instanceof Error ? error.message : '練習を開始できませんでした。'
+      if (adventure?.journey) journeyError = problem
+      else message = problem
     } finally {
       pendingScene = null
     }
@@ -177,14 +191,22 @@
       </div>
     </section>
     {#if progress}<AdventureProgressPanel progress={progress} />{/if}{/if}
-  <AdventureLobby
-    guest={!$user}
-    progress={progress}
-    loading={!$authReady || (!!$user && !progress)}
-    disabled={!$authReady || !!pendingScene}
-    pending={pendingScene === 'adventure'}
-    on:start={(event) => begin('adventure', undefined, event.detail)}
-  />
+  {#key $user?.uid}
+    <AdventureLobby
+      startError={journeyError}
+      on:refresh={loadOverview}
+      on:busy={(e) => (journeyBusy = e.detail)}
+      on:saved={(e) => {
+        if (progress) progress = { ...progress, journey: e.detail }
+      }}
+      guest={!$user}
+      progress={progress}
+      loading={!$authReady || (!!$user && !progress)}
+      disabled={!$authReady || !!pendingScene}
+      pending={pendingScene === 'adventure'}
+      on:start={(event) => begin('adventure', undefined, event.detail)}
+    />
+  {/key}
   {#if message}<div class="message-area">
       <p class="error" role="alert">{message}</p>
       {#if $user}<button

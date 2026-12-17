@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, createEventDispatcher } from 'svelte'
+  import ReplyComparison from '../ReplyComparison.svelte'
+  import { onMount, tick, createEventDispatcher } from 'svelte'
   import type { PracticeSession } from '$lib/practice'
   import {
     characterById,
@@ -35,6 +36,19 @@
   let success = ''
   let position = session.rehearsal?.position ?? session.turns.length
   let text = session.rehearsal?.text ?? session.turns.at(-1)?.userText ?? ''
+  let editor: HTMLDetailsElement
+  let field: HTMLTextAreaElement
+  async function editReply(turn: number) {
+    if (pendingAction || session.rehearsal?.reply) return
+    if (position !== turn) {
+      position = turn
+      text = session.turns.find((t) => t.position === turn)?.userText ?? ''
+    }
+    editor.open = true
+    await tick()
+    field.focus()
+    field.scrollIntoView({ block: 'center' })
+  }
   let favoritePosition = session.favoriteTurn ?? session.turns.length
   let attempt = {
     requestId: session.rehearsal?.requestId ?? '',
@@ -272,6 +286,11 @@
       await loadProgress()
     }}
   />
+  <ReplyComparison
+    analysis={last?.feedback?.analysis}
+    edit={session.rehearsal?.reply ? undefined : editReply}
+    disabled={!!pendingAction || !enabled}
+  />
   <div class="reward" role="status">
     <p class="mission-label">✦ {missions[episode.missionId].label}</p>
     {#if session.reward?.mission}<p class="mission-achieved">ミッション達成！ +{missionXp}XP</p>
@@ -304,7 +323,7 @@
           >{pendingAction === 'ending' ? '結末を保存中…' : 'この結末を日常交流へ引き継ぐ'}</button
         >{/if}
     </section>{/if}
-  {#if nextRule && next.id !== episode.id}
+  {#if !adventure.journey && nextRule && next.id !== episode.id}
     <p class="small muted">
       次の話は {nextRule.requiredScore} / 25点・配慮 {nextRule.requiredConsideration}点以上が目標。
       必要好感度 {nextRule.requiredAffinity}（現在 {nextRule.affinity}）{nextRule.affinityGap > 0
@@ -315,7 +334,9 @@
     </p>
   {/if}
   <div class="next-actions">
-    {#if nextAccess === 'affinity' || nextAccess === 'locked'}<a
+    {#if adventure.journey}
+      <a class="button primary" href="/?mode=journey#scenes">ストーリーモードで続きを選ぶ →</a>
+    {:else if nextAccess === 'affinity' || nextAccess === 'locked'}<a
         class="button primary"
         href="/?character={adventure.characterId}#scenes">次の条件と、練習する場面を見る →</a
       >
@@ -344,6 +365,9 @@
       >{/if}
     <a class="button secondary" href="/memories">思い出アルバム</a>
   </div>
+  {#if !adventure.journey}<a class="text-link" href="/?mode=journey#scenes"
+      >ほかの人との関係・お誘いを見る →</a
+    >{/if}
   {#if part}<a
       class="small"
       href="/?character={adventure.characterId}&part={part.id}&mode=revisit#scenes"
@@ -385,7 +409,7 @@
         >{/if}
     </div>
   </details>
-  <details class="rehearsal" open={!!session.rehearsal}>
+  <details bind:this={editor} class="rehearsal" open={!!session.rehearsal}>
     <summary>ひと言、言い直してみる <span class="small">この練習で1回</span></summary
     >{#if session.rehearsal?.reply}<div class="rehearsal-result">
         <div class="rehearsal-art">
@@ -416,6 +440,7 @@
               >{turn.position}回目：{turn.userText.slice(0, 50)}</option
             >{/each}</select
         ><label for="rehearsal-text">今なら、どう伝えますか？</label><textarea
+          bind:this={field}
           id="rehearsal-text"
           bind:value={text}
           maxlength="1000"

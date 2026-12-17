@@ -24,7 +24,6 @@ import {
 import { hasPaidPracticeAccess, practiceCreditCost } from '$lib/billing'
 import { getDb } from '../client'
 import {
-  characterEndings,
   operations,
   practices,
   practiceTurns,
@@ -32,7 +31,7 @@ import {
   users,
   knowledgeSettings
 } from '../schema'
-import { readProgression, settleProgression } from './progression'
+import { readProgression, settleProgression, saveInitialEnding } from './progression'
 import {
   commitCredits,
   commonCreditLimit,
@@ -40,6 +39,8 @@ import {
   releaseCredits,
   reserveCredits
 } from './credits'
+import { acceptsJourney } from '$lib/story-journey'
+import { readJourney, activeJourneys } from './story-journey'
 import { buildStoryContext } from './story-context'
 import { snapshotCharacter } from './character-policy'
 import type { ReferralContext } from './referrals'
@@ -182,6 +183,14 @@ export async function createPractice(
       await settleProgression(tx, uid)
       const progression = await readProgression(tx, uid),
         keys = progression.clearedEpisodes
+      if (adventure?.journey) {
+        if (!acceptsJourney(await readJourney(tx, uid), keys, adventure)) return 'changed'
+        const { characterId, episodeId } = adventure
+        const active = (await activeJourneys(tx, uid)).find(
+          (row) => row.characterId === characterId && row.episodeId === episodeId
+        )
+        if (active) return 'changed'
+      }
       // 読了済みの本編は直接POSTや旧画面から始めても再練習として保存する。
       if (
         episodeById(adventure!.episodeId)?.chapter &&
@@ -462,27 +471,8 @@ export async function finishPracticeTurn(
       .where(eq(practices.id, input.id))
     if (final && session.adventure) {
       await settleProgression(tx, input.uid, now)
-      const evaluation = await tx.query.practiceEvaluations.findFirst({
-        where: eq(practiceEvaluations.practiceId, input.id)
-      })
-      const progression = await readProgression(tx, input.uid)
-      if (
-        storyEnding &&
-        !session.adventure.revisit &&
-        evaluation?.result.status === 'passed' &&
-        progression.clearedEpisodes.includes(
-          episodeKey(session.adventure.characterId, session.adventure.episodeId)
-        )
-      )
-        await tx
-          .insert(characterEndings)
-          .values({
-            id: `${input.uid}:${session.adventure.characterId}`,
-            uid: input.uid,
-            characterId: session.adventure.characterId,
-            practiceId: input.id
-          })
-          .onConflictDoNothing()
+      if (storyEnding && !session.adventure.revisit)
+        await saveInitialEnding(tx, input.uid, input.id, session.adventure)
     }
     return true
   })

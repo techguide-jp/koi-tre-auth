@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
+  import { page } from '$app/state'
   import { onMount, createEventDispatcher } from 'svelte'
   import {
     characters,
@@ -7,6 +9,9 @@
     type CharacterId,
     type PartnerGender
   } from '$lib/adventure'
+  import StoryJourney from './StoryJourney.svelte'
+  import { journeyOptions } from '$lib/journey-options'
+  import type { Journey } from '$lib/story-journey'
   import CharacterPortrait from './CharacterPortrait.svelte'
   import StoryPicker from './StoryPicker.svelte'
   import GuestStoryIntro from './GuestStoryIntro.svelte'
@@ -15,7 +20,30 @@
   export let pending = false
   export let loading = false
   export let guest = false
-  const dispatch = createEventDispatcher<{ start: Adventure }>()
+  export let startError = ''
+  let journeyMode: boolean | null = null
+  let saving = false
+  $: showJourney =
+    !guest &&
+    !!progress &&
+    (journeyMode ??
+      (!!progress.journey?.partner || !!progress.activeJourneys?.length || invites > 0))
+  $: invites = progress ? journeyOptions(progress, 3).filter((o) => o.invited).length : 0
+  const dispatch = createEventDispatcher<{
+    start: Adventure
+    saved: Journey
+    refresh: void
+    busy: boolean
+  }>()
+  function switchMode(value: boolean) {
+    journeyMode = value
+    const url = new URL(window.location.href)
+    url.searchParams.set('mode', value ? 'journey' : 'free')
+    url.searchParams.delete('part')
+    if (!value && gender) url.searchParams.set('character', characterId)
+    else url.searchParams.delete('character')
+    void goto(url, { state: page.state, shallow: true, replace: true })
+  }
   let gender: PartnerGender | null = null
   let characterId: CharacterId = 'aoi'
   $: roster = characters.filter((c) => c.gender === gender)
@@ -24,6 +52,7 @@
     try {
       const query = new URLSearchParams(window.location.search)
       const selected = characters.find((c) => c.id === query.get('character'))
+      if (query.has('mode') || selected) journeyMode = query.get('mode') === 'journey'
       const saved = JSON.parse(localStorage.getItem('koi-partner-choice:v1') ?? 'null')
       if (selected) {
         gender = selected.gender
@@ -51,80 +80,158 @@
   }
 </script>
 
-<section class="lobby" id="scenes" aria-labelledby="lobby-title">
-  <div class="lobby-heading">
-    <p class="section-label">小さな出会いから、はじめよう</p>
-    <h2 id="lobby-title">{gender ? '今日は、誰と話そう。' : 'どんな相手と話したい？'}</h2>
-    <p class="muted">
-      {gender ? '物語の続きも、話す前の予行練習も。' : 'まずは、お話ししたい相手を選んでください。'}
-    </p>
-  </div>
-  {#if !gender}<div class="gender-choices">
-      <button disabled={pending} on:click={() => chooseGender('male')}
-        ><span class="gender-icon" aria-hidden="true">♂</span><strong>男性と話す</strong><span
-          class="choice-arrow"
-          aria-hidden="true">→</span
-        ></button
-      ><button disabled={pending} on:click={() => chooseGender('female')}
-        ><span class="gender-icon" aria-hidden="true">♀</span><strong>女性と話す</strong><span
-          class="choice-arrow"
-          aria-hidden="true">→</span
-        ></button
+<section class="lobby" id="scenes" aria-labelledby={showJourney ? 'journey-title' : 'lobby-title'}>
+  {#if !guest && progress}
+    <div class="modes" role="group" aria-label="会話の楽しみ方">
+      <button
+        disabled={pending || saving}
+        aria-pressed={!showJourney}
+        on:click={() => switchMode(false)}>自由練習</button
+      >
+      <button
+        disabled={pending || saving}
+        aria-pressed={showJourney}
+        on:click={() => switchMode(true)}
+        >ストーリーモード{#if invites}<span>お誘い {invites}件</span>{/if}</button
       >
     </div>
-    <p class="small muted">あとから変更できます。あなた自身のプロフィール入力は不要です。</p>
+  {/if}
+  {#if showJourney && progress}
+    <StoryJourney
+      progress={progress}
+      pending={pending}
+      disabled={disabled}
+      startError={startError}
+      on:start
+      on:saved={(event) => {
+        // 最後の誘いを見送っても画面と取り消しボタンを残す。
+        journeyMode = true
+        dispatch('saved', event.detail)
+      }}
+      on:refresh
+      on:busy={(e) => {
+        saving = e.detail
+        dispatch('busy', saving)
+      }}
+      on:free={(e) => {
+        chooseGender(characters.find((c) => c.id === e.detail)!.gender, e.detail)
+        switchMode(false)
+      }}
+    />
   {:else}
-    <div class="roster-heading">
-      <span>お相手：{gender === 'male' ? '男性' : '女性'}</span><button
-        class="text-button"
-        disabled={pending}
-        on:click={() => (gender = null)}>お相手を変更</button
-      >
+    <div class="lobby-heading">
+      <p class="section-label">小さな出会いから、はじめよう</p>
+      <h2 id="lobby-title">{gender ? '今日は、誰と話そう。' : 'どんな相手と話したい？'}</h2>
+      <p class="muted">
+        {gender
+          ? '物語の続きも、話す前の予行練習も。'
+          : 'まずは、お話ししたい相手を選んでください。'}
+      </p>
     </div>
-    <div class="character-tabs" aria-label="キャラクターを選ぶ">
-      {#each roster as person}<button
-          class:active={characterId === person.id}
-          aria-pressed={characterId === person.id}
+    {#if !gender}<div class="gender-choices">
+        <button disabled={pending} on:click={() => chooseGender('male')}
+          ><span class="gender-icon" aria-hidden="true">♂</span><strong>男性と話す</strong><span
+            class="choice-arrow"
+            aria-hidden="true">→</span
+          ></button
+        ><button disabled={pending} on:click={() => chooseGender('female')}
+          ><span class="gender-icon" aria-hidden="true">♀</span><strong>女性と話す</strong><span
+            class="choice-arrow"
+            aria-hidden="true">→</span
+          ></button
+        >
+      </div>
+      <p class="small muted">あとから変更できます。あなた自身のプロフィール入力は不要です。</p>
+    {:else}
+      <div class="roster-heading">
+        <span>お相手：{gender === 'male' ? '男性' : '女性'}</span><button
+          class="text-button"
           disabled={pending}
-          on:click={() => chooseCharacter(person.id)}>{person.name}</button
-        >{/each}
-    </div>
-    <div class="roster">
-      {#each roster as person}<button
-          class="character-card {person.color}"
-          class:selected={characterId === person.id}
-          aria-pressed={characterId === person.id}
-          aria-label={`${person.name}、${person.age}歳。${person.subtitle}`}
-          disabled={pending}
-          on:click={() => chooseCharacter(person.id)}
-          ><div class="character-art">
-            <CharacterPortrait characterId={person.id} variant="introduction" />
-          </div>
-          <div class="character-copy">
-            <p><strong>{person.name}</strong><span>{person.age}歳</span></p>
-            <p>{person.subtitle}</p>
-          </div></button
-        >{/each}
-    </div>
-    <p class="character-detail">{character.detail}</p>
-    {#if loading}<p role="status">物語と練習枠を読み込んでいます…</p>
-    {:else if guest}<GuestStoryIntro
-        characterId={characterId}
-        disabled={disabled}
-        pending={pending}
-        on:start={(event) => dispatch('start', event.detail)}
-      />
-    {:else}<StoryPicker
-        characterId={characterId}
-        progress={progress}
-        disabled={disabled}
-        pending={pending}
-        on:start={(event) => dispatch('start', event.detail)}
-      />{/if}
+          on:click={() => (gender = null)}>お相手を変更</button
+        >
+      </div>
+      <div class="character-tabs" aria-label="キャラクターを選ぶ">
+        {#each roster as person}<button
+            class:active={characterId === person.id}
+            aria-pressed={characterId === person.id}
+            disabled={pending}
+            on:click={() => chooseCharacter(person.id)}>{person.name}</button
+          >{/each}
+      </div>
+      <div class="roster">
+        {#each roster as person}<button
+            class="character-card {person.color}"
+            class:selected={characterId === person.id}
+            aria-pressed={characterId === person.id}
+            aria-label={`${person.name}、${person.age}歳。${person.subtitle}`}
+            disabled={pending}
+            on:click={() => chooseCharacter(person.id)}
+            ><div class="character-art">
+              <CharacterPortrait characterId={person.id} variant="introduction" />
+            </div>
+            <div class="character-copy">
+              <p><strong>{person.name}</strong><span>{person.age}歳</span></p>
+              <p>{person.subtitle}</p>
+            </div></button
+          >{/each}
+      </div>
+      <p class="character-detail">{character.detail}</p>
+      {#if loading}<p role="status">物語と練習枠を読み込んでいます…</p>
+      {:else if guest}<GuestStoryIntro
+          characterId={characterId}
+          disabled={disabled}
+          pending={pending}
+          on:start={(event) => dispatch('start', event.detail)}
+        />
+      {:else}<StoryPicker
+          characterId={characterId}
+          progress={progress}
+          disabled={disabled}
+          pending={pending}
+          on:start={(event) => dispatch('start', event.detail)}
+        />{/if}
+    {/if}
   {/if}
 </section>
 
 <style>
+  .modes {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .modes button {
+    padding: 12px 14px;
+    min-height: 48px;
+    color: var(--muted);
+    border-bottom: 3px solid transparent;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .modes button[aria-pressed='true'] {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .modes span {
+    display: inline-block;
+    margin-left: 8px;
+    font-size: var(--text-xs);
+    padding: 4px 8px;
+    border-radius: 14px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  @media (max-width: 480px) {
+    .modes button {
+      font-size: var(--text-sm);
+      padding: 10px 5px;
+    }
+    .modes span {
+      margin-left: 4px;
+    }
+  }
   .lobby {
     padding: 64px 0;
     scroll-margin-top: 24px;

@@ -428,3 +428,12 @@ export const referralClaims = pgTable(
   },
   (t) => [index('referral_claims_partner_date_idx').on(t.partnerId, t.claimedAt)]
 )
+
+export const storyJourneys = pgTable('story_journeys', {
+  uid: varchar('uid', { length: 255 })
+    .primaryKey()
+    .references(() => users.firebaseUid, { onDelete: 'cascade', onUpdate: 'cascade' }),
+  partner: varchar('partner', { length: 32 }).$type<CharacterId>(),
+  deferred: jsonb('deferred').$type<string[]>().notNull().default([]),
+  revision: integer('revision').notNull().default(0)
+})
