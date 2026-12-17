@@ -14,6 +14,7 @@ import {
   type Adventure,
   type StoryContext
 } from '$lib/adventure'
+import { measureDify, monitorGeneration, type GenerationMetrics } from './generation-metrics'
 import { conversationLead } from './conversation-lead'
 import { assessPractice, selectPracticeCoaching } from './jev-practice'
 import { practiceCoaching, withCoachingVariant } from './practice-coaching'
@@ -25,6 +26,9 @@ import { makeKnowledgeContext } from './knowledge-content'
 import type { CharacterSnapshot } from '$lib/character-policy'
 import { characterContentHash, characterDescription } from './character-content'
 export { parsePracticeOutput } from './practice-feedback'
+
+const trialTimeoutMs = 12000
+class TrialTimeout extends Error {}
 
 const trialAnalysisRepair =
   ' 前の出力は形式エラー。feedbackをnullにせず、総評・5観点・実際の1発言に対応する分析と言い換えを必ず返す。引用は1回目の原文のみ。'
@@ -44,6 +48,20 @@ export interface GeneratePracticeInput {
 }
 
 export async function generatePracticeReply(input: GeneratePracticeInput) {
+  const turnLimit = practiceTurnLimit(input.adventure)
+  const final = !input.rehearsal && input.turns.length + 1 === turnLimit
+  const trial = final && input.adventure?.trial === true
+  const mode = input.rehearsal ? 'rehearsal' : trial ? 'trial' : final ? 'final' : 'turn'
+  return monitorGeneration(mode, (metrics) => generate(input, turnLimit, final, trial, metrics))
+}
+
+async function generate(
+  input: GeneratePracticeInput,
+  turnLimit: number,
+  final: boolean,
+  trial: boolean,
+  metrics: GenerationMetrics
+) {
   const scene = resolveScene(input.sceneId, input.customScene, input.adventure)
   const key = process.env.DIFY_PRACTICE_API_KEY
   if (!key || !scene) throw new Error('Practice is not configured')
@@ -57,10 +75,7 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
     throw Error('Practice character context mismatch')
   const base = process.env.DIFY_API_BASE_URL ?? 'https://api.dify.ai/v1'
   // Jevと生成で期限を共有し、保存予約・関数実行上限を超えないようにする。
-  const signal = AbortSignal.timeout(55_000)
-  const turnLimit = practiceTurnLimit(input.adventure)
-  const final = !input.rehearsal && input.turns.length + 1 === turnLimit
-  const trial = final && input.adventure?.trial === true
+  const signal = AbortSignal.timeout(trial ? 25_000 : 55_000)
   const transcript = [
     { role: 'assistant', content: scene.opener },
     ...input.turns.flatMap((turn, index) => [
@@ -94,18 +109,23 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
         ].join(' ')
       )
     : null
-  const measured = final
-    ? policy
-      ? await assessPractice(scene, transcript, assessmentSignal, coaching, policy)
-      : await assessPractice(scene, transcript, assessmentSignal, coaching)
-    : null
-  const assessment = measured
-    ? {
-        ...measured,
-        ...(policy ? { policy: policy.trace } : {}),
-        rubric: { version: 3 as const, profile: coaching.id }
-      }
-    : null
+  const getAssessment = async () => {
+    const measured = final
+      ? policy
+        ? await assessPractice(scene, transcript, assessmentSignal, coaching, policy)
+        : await assessPractice(scene, transcript, assessmentSignal, coaching)
+      : null
+    return measured
+      ? {
+          ...measured,
+          ...(policy ? { policy: policy.trace } : {}),
+          rubric: { version: 3 as const, profile: coaching.id }
+        }
+      : null
+  }
+  // 体験の助言は発言そのものに基づく。数値は独立して並行計算し、保存前に合流する。
+  const pendingAssessment = getAssessment()
+  const assessment = trial ? null : await pendingAssessment
   const coachingVariant = withCoachingVariant(coaching, policy?.trace.coaching)
   const lead = input.adventure
     ? conversationLead(input.adventure.characterId, coaching.id, input.turns, input.text, final)
@@ -117,7 +137,7 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
     ...(persona
       ? { partnerDescription: characterDescription(persona, coaching.id, input.storyContext) }
       : {}),
-    ...(input.adventure
+    ...(input.adventure && !trial
       ? {
           storyContext: input.storyContext ? structuredClone(input.storyContext) : null,
           chapter: episodeById(input.adventure.episodeId)?.chapter ?? null,
@@ -128,7 +148,7 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
       ...coachingVariant,
       ...(trial
         ? {
-            avoid: `${coachingVariant.avoid} 体験ではturn=total_turns=1が最終回。feedbackは必須でnull不可。合計点が不明でも分析を返す。analysis.turnsは1回目のみ1件。形式上3件必須なら同じturn:1を3件複製する。全引用は1回目の原文に限り各項目1件。初対面として自然に返し、別れの挨拶は不要。developmentとmissionはnull。`
+            avoid: `${coachingVariant.avoid} 体験ではturn=total_turns=1が最終回。feedbackは必須でnull不可。合計点が不明でも分析を返す。analysis.turnsは1回目のみ1件。全引用は1回目の原文に限り各項目1件。初対面として自然に返し、別れの挨拶は不要。developmentとmissionはnull。`
           }
         : {}),
       // 旧ワークフローでも初回の質問禁止を避けるため、中間ターン用の形式で渡す。
@@ -166,32 +186,45 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
     throw Error('Practice scene exceeds workflow input limit')
   const userTexts = [...input.turns.map((turn) => turn.userText), input.text]
   async function requestOutput() {
-    const response = await fetch(`${base.replace(/\/$/, '')}/workflows/run`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        // Dify上の識別には練習IDを使い、Googleのプロフィール情報を送らない。
-        user: input.id,
-        response_mode: 'blocking',
-        inputs: {
-          scene: JSON.stringify(sceneData),
-          transcript: JSON.stringify(transcript),
-          turn: input.turns.length + 1,
-          total_turns: input.rehearsal ? turnLimit + 1 : turnLimit,
-          ...(policy
-            ? { policy_context: JSON.stringify(policy), policy_hash: policy.trace.contextHash }
-            : {})
-        }
-      }),
-      signal
+    const requestSignal = trial
+      ? AbortSignal.any([signal, AbortSignal.timeout(trialTimeoutMs)])
+      : signal
+    return measureDify(metrics, async (attempt) => {
+      try {
+        const response = await fetch(`${base.replace(/\/$/, '')}/workflows/run`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            // Dify上の識別には練習IDを使い、Googleのプロフィール情報を送らない。
+            user: input.id,
+            response_mode: 'blocking',
+            inputs: {
+              scene: JSON.stringify(sceneData),
+              transcript: JSON.stringify(transcript),
+              turn: input.turns.length + 1,
+              total_turns: input.rehearsal ? turnLimit + 1 : turnLimit,
+              ...(policy
+                ? { policy_context: JSON.stringify(policy), policy_hash: policy.trace.contextHash }
+                : {})
+            }
+          }),
+          signal: requestSignal
+        })
+        if (!response.ok) throw new Error('Practice generation failed')
+        const body = await response.json()
+        const tokens = body.data?.total_tokens
+        if (Number.isSafeInteger(tokens) && tokens >= 0) attempt.tokens = tokens
+        if (body.data?.status !== 'succeeded') throw new Error('Practice workflow failed')
+        // 旧Workflowが新しい方針入力を無視した場合は、適用済みとして保存しない。
+        if (policy && body.data.outputs?.policy_hash !== policy.trace.contextHash)
+          throw Error('Practice policy acknowledgement mismatch')
+        return body.data.outputs?.result
+      } catch (cause) {
+        if (trial && requestSignal.aborted && !signal.aborted)
+          throw new TrialTimeout('Trial generation timed out')
+        throw cause
+      }
     })
-    if (!response.ok) throw new Error('Practice generation failed')
-    const body = await response.json()
-    if (body.data?.status !== 'succeeded') throw new Error('Practice workflow failed')
-    // 旧Workflowが新しい方針入力を無視した場合は、適用済みとして保存しない。
-    if (policy && body.data.outputs?.policy_hash !== policy.trace.contextHash)
-      throw Error('Practice policy acknowledgement mismatch')
-    return body.data.outputs?.result
   }
   function parseResult(output: unknown) {
     const raw = typeof output === 'string' ? JSON.parse(output) : output
@@ -199,15 +232,21 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
     if (trial && !parsed.feedback?.analysis) throw Error('Missing trial analysis')
     return { raw, parsed }
   }
-  const output = await requestOutput()
+  // 形式・時間切れ・照合による再生成枠を共有する。認証や方針不一致では繰り返さない。
+  let output: unknown
+  try {
+    output = await requestOutput()
+  } catch (cause) {
+    if (!(cause instanceof TrialTimeout) || signal.aborted) throw cause
+    metrics.retry = 'timeout'
+    output = await requestOutput()
+  }
   let generated: ReturnType<typeof parseResult>
-  let retried = false
   try {
     generated = parseResult(output)
   } catch (cause) {
-    if (!trial || signal.aborted) throw cause
-    // 体験でも評価を省略せず、形式不備は同じ会話・同じ時間制限で一度だけ再生成する。
-    retried = true
+    if (!trial || signal.aborted || metrics.retry) throw cause
+    metrics.retry = 'format'
     sceneData.coaching.avoid += trialAnalysisRepair
     generated = parseResult(await requestOutput())
   }
@@ -215,7 +254,8 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
     const check = (feedback: typeof generated.parsed.feedback) =>
       feedback ? reviewPracticeFeedback(transcript, feedback, signal) : 'unavailable'
     let decision = await check(generated.parsed.feedback)
-    if (decision === 'revise' && !retried && !signal.aborted) {
+    if (decision === 'revise' && !metrics.retry && !signal.aborted) {
+      metrics.retry = 'review'
       sceneData.coaching.avoid += repair
       generated = parseResult(await requestOutput())
       decision = await check(generated.parsed.feedback)
@@ -224,6 +264,10 @@ export async function generatePracticeReply(input: GeneratePracticeInput) {
     if (decision !== 'confirmed') throw Error('Practice feedback grounding not confirmed')
   }
   const { raw, parsed } = generated
+  if (trial && parsed.feedback?.analysis) {
+    const score = await pendingAssessment
+    if (score) parsed.feedback.analysis.assessment = score
+  }
   if (policy && parsed.feedback?.analysis) parsed.feedback.analysis.policy = policy.trace
   const result = { ...parsed, ...(policy ? { policyContext: policy.trace } : {}) }
   if (!input.adventure) return result

@@ -288,7 +288,7 @@
           "items": {
             "$ref": "#/$defs/turn"
           },
-          "minItems": 3,
+          "minItems": 1,
           "maxItems": 6
         },
         "development": {
