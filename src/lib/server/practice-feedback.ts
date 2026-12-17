@@ -153,15 +153,28 @@ export function parsePracticeOutput(
   const quote = text(fields.quote, 1000)
   if (!userTexts.some((original) => original.includes(quote)))
     throw new Error('Feedback quote does not match conversation')
+  const analysis =
+    fields.analysis === undefined ? undefined : parseAnalysis(fields.analysis, userTexts)
+  // 体験の詳細分析が有効で対象が0件のときだけ、空の互換欄を画面と同じ文言で補う。
+  const trial = userTexts.length === 1 ? analysis : undefined
   const feedback: PracticeFeedback = {
-    strength: text(fields.strength),
-    improvement: text(fields.improvement),
+    strength:
+      trial?.strengths.length === 0 &&
+      typeof fields.strength === 'string' &&
+      !fields.strength.trim()
+        ? '今回は、場面の目標に沿うよかった点を確認できませんでした。'
+        : text(fields.strength),
+    improvement:
+      trial?.improvements.length === 0 &&
+      typeof fields.improvement === 'string' &&
+      !fields.improvement.trim()
+        ? '今回の会話では、優先して直す点は見つかりませんでした。'
+        : text(fields.improvement),
     quote,
     rewrite: text(fields.rewrite)
   }
-  // 新形式が壊れていたら旧形式に黙って落とさず、同じ入力から再試行できるようにする。
-  if (fields.analysis !== undefined) {
-    feedback.analysis = parseAnalysis(fields.analysis, userTexts)
+  if (analysis) {
+    feedback.analysis = analysis
     // LLMが評価モデルや数値を捏造しても、実際のJevレスポンス以外は保存しない。
     if (assessment) feedback.analysis.assessment = assessment
   }
