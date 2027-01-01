@@ -1,3 +1,4 @@
+import { startPublicDwell } from './public-dwell'
 import { getGoogleAnalyticsClientId, logEvent, setUserId } from 'firebase/analytics'
 import { getAnalyticsUserId, readAnalyticsContext } from './analytics-context'
 import {
@@ -81,6 +82,7 @@ export function trackEvent(eventName: string, params?: Record<string, string | n
   if (!analytics || !collectionEnabled) return
   try {
     logEvent(analytics, eventName, params)
+    if (eventName === 'page_view') startPublicDwell(import.meta.env.VITE_MEASUREMENT_ID)
   } catch {
     // 計測に失敗してもログインやアプリの利用を妨げない。
   }
